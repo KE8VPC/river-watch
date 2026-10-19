@@ -1,0 +1,19 @@
+# Local runtime and authoring artifacts are not part of the web deployment.
+/runtime/
+/start-local.cmd
+/public/operations.html
+
+# Private operational data and local configuration.
+*.sqlite
+*.sqlite-*
+*.db
+/.env
+/.env.*
+/data/*
+!/data/.gitignore
+!/data/.htaccess
+
+# Editor and operating-system files.
+.DS_Store
+Thumbs.db
+*.log

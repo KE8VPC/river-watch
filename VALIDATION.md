@@ -1,0 +1,99 @@
+# River Watch 0.2.0 validation
+
+Date: October 13, 2026. Local verification used PHP 8.5.9 with PDO SQLite and cURL on Windows and isolated synthetic data.
+
+## Passed
+
+- 79 PHP checks: 45 existing gauge, provider-fixture and camera checks, plus 34 operations checks covering additive migration, dashboard deletion, reversible gauge archive, preserved references, bounded history sampling and retained peaks, pagination, CSV safety, draft versions, immutable final reports, private attachments, alert deduplication and worker delivery gates/retries.
+- 30 HTTP integration checks: 12 baseline checks and 18 new checks covering history/export, dashboard deletion, archived reading rejection, events, drafts, private images, final snapshots, authenticated report/JSON output and disabled outbound delivery.
+- PHP and JavaScript syntax checks passed. Archive inspection and rerunning both PHP suites against extracted source are release checks.
+- Browser inspection of local synthetic events, draft saving, image upload, final report rendering, history graph and mobile layout. The mobile events page had no horizontal overflow. Final report controls were disabled. The native finalization confirmation stalled automation; finalization passed HTTP tests and a synthetic final report was rendered after CLI finalization.
+- A local CLI worker run recorded health with no errors and delivery disabled. This verifies local execution, not a hosted recurring schedule.
+- Live USGS station metadata search by name/state returned two St. Marys-area stations. This verifies discovery, not live observation ingestion or prolonged polling.
+- A read-only request to the existing hosted installation confirmed the install-root redirect into public/. That installation did not yet contain the new operations script.
+
+## Acceptance boundaries
+
+This release has not been deployed remotely. Hosted extensions, writable private storage, upgrade migration, cron scheduling, live USGS observations, real camera compatibility and long-running/concurrent operation still require acceptance on that host. Chrome automation timed out; local browser inspection used the in-app browser.
+
+Outbound webhooks were tested with synthetic callbacks only; no external notification was sent. Delivery requires both the installation preference and explicit environment enablement. SMTP, SMS and provider-specific integrations are not included.
+
+Camera images attached to reports are manually uploaded and retained privately. Live camera links are not frozen video evidence. Printing to PDF uses the browser; no server PDF engine is included. Gauge snapshots use readings available as of the report period end. Automatic datum reconciliation and long-term provider backfill are not included.
+
+Test databases, credentials, runtime, local launchers and preview fixtures are excluded from the web ZIP. OPSHUB was not modified.
+
+## 0.2.1 follow-up — October 13, 2026
+
+Added permanent gauge deletion with typed ID confirmation, dashboard-tile cleanup, alert-state cleanup and SITREP-reference protection; duplicate station/series prevention; measurement/unit/ID selector labels; clearer sensor selection and same-station discovery shortcut. No further schema change. All 45 baseline and 44 operations PHP checks pass on extracted release source, and PHP/JavaScript syntax checks pass. Ten new checks cover deletion rejection, retained data on cancellation, references, child cleanup, sensor uniqueness and distinct sensor acceptance. The 30 HTTP checks above are evidence for 0.2.0, not rerun for this follow-up. New deletion controls/native prompts have not been browser-tested or deployed.
+
+Hosted Chrome read-only inspection confirmed schema 2, saved dashboards/gauges, 77 retained USGS readings in the selected range, visible embedded camera imagery and the event screen. Worker health recorded no scheduled runs. No operational records were deleted or edited. Existing station gauges include both gage-height and discharge series; each requires its own unit-appropriate thresholds.
+
+
+## 0.3.0 CoCoRaHS release — October 14, 2026
+
+- 114 PHP checks pass: 45 baseline, 44 operations and 25 new rainfall checks. Rainfall fixtures cover date-coded URLs/GMT timestamps, region validation, unsafe XML/entity rejection, wrong-region/invalid-value rejection, trace/missing/zero distinction, valid empty feeds, throttling, idempotence, revisions, retained data on failure, station selection/history, frozen final SITREP rainfall and paused automatic polling.
+- All 30 existing HTTP checks were rerun successfully, plus six rainfall HTTP checks for state/capability, live stored history, full CSV, throttling, invalid CSRF and signed-out export rejection.
+- Local browser test added OH-AZ, fetched the real public XML through application cURL, saved 16 daily observations from two stations, selected Wapakoneta for reports and displayed its eight daily history rows. Missing and zero snow fields display distinctly. The returned latest observations were dated October 12, explicitly marked older than 48 hours. No captured browser warnings/errors.
+- The first exploratory export used an incorrect county abbreviation and returned a provider 500; the proper OH-AZ code returned 200 XML. Tests and UI require CoCoRaHS station-region codes. This verifies live source retrieval/local ingestion, not hosted ingestion or a long-running provider contract.
+- New rainfall tables are additive and preserve existing data. PHP and all frontend JavaScript syntax are checked. The web-only ZIP is inspected and all three PHP suites are rerun from extracted source.
+- This release has not been uploaded to the remote host. Hosted SimpleXML/cURL/storage, scheduler, repeated updates and report printing still need acceptance. Native gauge deletion prompts remain locally untested. OPSHUB files were read only and were not modified.
+
+
+## 0.3.1 rainfall dashboard tiles — October 14, 2026
+
+120 PHP checks passed (45 baseline, 44 operations, 31 rainfall), including six new checks for tile modes/sizing, unknown stations/modes, layout persistence, history/latest state and paused-region state. All 36 local HTTP checks were rerun successfully. PHP and frontend JavaScript syntax checks passed. Browser tests added both rainfall tile modes to a mixed camera/river dashboard, saved/reloaded, verified eight retained daily bars and latest 0.02-inch report, moved the rainfall graph earlier, changed its height and saved. No captured browser warnings/errors. Test changes used isolated local data only; native hosted operation/mobile layout remains to be accepted. The web ZIP excludes runtime/data/credentials and all three PHP suites are rerun after extraction. Existing 0.3.0 live provider retrieval evidence remains applicable; no new hosted deployment occurred.
+
+
+## 0.3.2 event/SITREP save follow-up — October 15, 2026
+
+Read-only hosted Chrome inspection recovered two existing test events and a saved draft under TEST, including its preparer, gauge selection and camera observation. No hosted records were changed. The existing page reset selection to New event after reload; selecting the saved event recovered its report list. This evidence does not prove every reported save attempt succeeded.
+
+The update restores saved selections, adds inline pending/success/error messages and coalesces routine refreshes while allowing an explicit save to request fresh event data. Local browser verification created and edited a synthetic event and SITREP narrative, reloaded twice and verified the selected event, draft, updated description and updated summary reopened intact. An intentionally invalid next-update date produced an inline Not saved explanation; clearing it and saving succeeded. No captured browser warnings/errors. No autosave or unsaved-text recovery is claimed.
+
+All 120 PHP checks and 30 authentication/core/operations HTTP checks passed again. The six rainfall HTTP checks were not rerun for this frontend-only fix. PHP/JavaScript syntax and extracted-package PHP suites are release checks. New hosted behavior requires upload and acceptance; the existing hosted draft was left open in Chrome. Runtime, credentials and test databases are excluded from the web-only ZIP.
+
+
+## 0.3.3 report personalization — October 16, 2026
+
+136 PHP checks pass: 45 baseline, 44 operations, 31 rainfall and 16 branding checks. New checks cover empty defaults, agency/logo persistence, content-addressed private files, retained logos on text edits, title defaults, SVG/invalid/oversized rejection, unchanged settings after validation errors, draft branding, frozen final text/logo and retained image files after removal, and audit records. All four suites are rerun from extracted package source.
+
+38 local HTTP checks pass (12 baseline, 18 operations and eight branding). Branding checks cover save, rendered agency/title, escaped footer, authenticated logo MIME, frozen identity after settings changes, old-logo retention, invalid CSRF and signed-out logo denial. Rainfall-specific HTTP checks were not rerun for this change. PHP and frontend JavaScript syntax pass.
+
+Local browser verification saved agency/title/contact/footer, uploaded a test screenshot image as the logo, saved a new synthetic draft and inspected the report header. The image loaded, used the 110-by-110 containment box and retained its proportions. A screenshot is supplied with synthetic labels; its image is a test fixture rather than an agency identity. Actual logo printing, mobile layout and hosted deployment remain acceptance tasks. No hosted records/settings or OPSHUB files were modified. Private logos, database, credentials and runtime are excluded from the web ZIP.
+
+
+## 0.3.4 event audit — October 17, 2026
+
+155 PHP checks pass (45 baseline, 44 operations, 31 rainfall, 16 branding, 19 event audit). New checks cover event create/update context, changed fields, draft versions, image and finalization context, legacy event/report resolution, event/action/time filters, exclusions, paging/clamping, invalid filters and no success entry after a rejected save. Event ID filtering explicitly casts the bound parameter to integer to handle SQLite expression affinity.
+
+45 local HTTP checks pass: 12 baseline, 18 operations, eight branding and seven event audit. New HTTP checks exercise authenticated bounded results, event/action/date filters, invalid action rejection, CSRF and signed-out denial. Rainfall-specific HTTP checks were not rerun. All PHP and JavaScript syntax is checked, and all five PHP suites are rerun after ZIP extraction.
+
+Local browser inspection displayed retained legacy records, filtered a newly created synthetic event/action, expanded its recorded fields and tested a date filter with no results. No captured browser warnings/errors. Server paging is covered by PHP tests; UI paging with a large dataset and mobile layout remain acceptance tasks. No hosted data was changed or new release deployed. Private runtime/test databases/credentials are excluded from the web ZIP; existing operational data must be preserved during upload.
+
+
+## 0.4.0 multi-user release — October 18, 2026
+
+188 PHP checks pass: 45 baseline, 44 operations, 31 rainfall, 16 branding, 19 event audit and 33 user checks. User checks include fresh setup, legacy hash migration/removal and repeatability, retained dashboard, rejected legacy sessions, last-admin guards, case-insensitive uniqueness, role validation, secret-free public profiles, viewer allowlist/default-deny, disable/reset/role-change revocation, actor retention after self-demotion, password length and space preservation.
+
+92 local HTTP checks pass: the existing 45 core/operations/branding/audit checks (updated to consume the new CSRF after login) and 47 multi-user checks. New checks exercise viewer reads, every one of the 30 current administrative actions returning 403 to a viewer, last-admin protection, current-password requirement, own-password session retention and other-session invalidation, disable/role-change revocation, failed-login throttle, authenticated event actor metadata and CSRF. Rainfall-specific HTTP checks were not rerun. No external notification was sent.
+
+Local browser inspection signed in using the migrated admin, opened user management, then signed out and signed in as a synthetic viewer. Admin controls appeared for admin; viewer navigation omitted management/import and dashboard/event save controls were hidden. The viewer could inspect events with disabled fields. No captured browser warnings/errors. Account creation, password changes and revocation were tested via HTTP, not browser credential editing. Mobile, multi-device and hosted acceptance remain required after upload.
+
+All PHP/frontend JavaScript syntax is checked. All six PHP suites run again after extraction of the web-only ZIP; the package excludes runtime, private databases/files and installation credentials. The running local legacy QA database was migrated and retained existing gauges, reports and dashboards. No hosted installation or OPSHUB source was modified. Authentication rollback requires matched pre-upgrade source/data; source-only rollback is unsafe.
+
+
+## 0.4.1 dashboard-only viewers — October 18, 2026
+
+211 PHP checks pass: the existing 155 feature checks plus 56 updated user checks. The user suite now denies all former viewer read/export/account-change actions and verifies scoped primary dashboard/gauges/rainfall, omitted history for compact/latest tiles, minimized graph data, unchanged admin snapshots and one-time viewer-policy session revocation. Five Node tests execute the actual scheduling function to verify a fixed 300000-ms viewer interval regardless of the hidden selector value and an unchanged admin scheduler. A live five-minute timing observation was not performed.
+
+98 local HTTP checks pass: 45 core/operations/branding/audit regressions and 53 restricted-viewer checks. Tests verify only one primary dashboard, ignored alternate dashboard parameters, excluded unrelated gauges, fixed refresh metadata, 41 denied administrative/read/export actions, direct GET CSV denial, direct report HTML/JSON/image/logo denial, removed footer and viewer logout. The previous broad-viewer HTTP suite is historical and intentionally not applicable to the tightened policy.
+
+Local browser inspection signed in as a synthetic restricted viewer. Only the primary dashboard and header/fullscreen/sign-out appeared. DOM checks confirmed hidden navigation and toolbar, the selector fixed to 300 and no footer element. No captured browser warnings/errors. Existing primary graph and camera tiles rendered. Hosted/mobile and long-running browser acceptance remain after upload. No hosted data was modified. All PHP/JavaScript syntax and extracted-package PHP/refresh tests are release checks. Runtime, test databases and installation credentials remain excluded from the web-only ZIP.
+
+## 0.4.2 workflow release — October 19, 2026
+
+- Local synthetic regression: 234 PHP checks (45 core, 44 operations, 31 rainfall, 16 branding, 19 audit, 56 accounts and 23 workflow). Workflow cases cover 206 events including older closed events, stale versions, recoverable event/draft deletion and restoration, stable numbering, forbidden edits/finalization under deleted records, immutable withdrawal, pending delivery cancellation, audit and viewer denial.
+- Local HTTP regression: 108 checks (12 baseline, 18 operations, 8 branding, 7 audit, 53 viewer restrictions, 10 workflow). Report withdrawal is visible in HTML print output and JSON exports. No hosted records were changed and no external notices were sent.
+- In-app browser: saved draft finalized through the new inline confirmation, success displayed and editing locked; event deletion, recovery list and restoration verified. Chrome local preview was attempted but its automation transport timed out, so Chrome acceptance is incomplete.
+- Five existing viewer refresh policy checks, PHP/JavaScript syntax, archive privacy inspection and extracted-package PHP suites are release gates.
+- The 200-event cap is a confirmed source defect, not proof that it caused this installation's missing events. Hosted data persistence and the user's exact approval failure still require verification after upload. Older unsaved records cannot be reconstructed by this change.

@@ -1,0 +1,5 @@
+Options -Indexes
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^(app|bin|data|tests)(/|$) - [F,L]
+</IfModule>

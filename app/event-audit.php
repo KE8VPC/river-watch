@@ -1,0 +1,12 @@
+<?php
+declare(strict_types=1);
+function eventAudit(array $in):array {
+ $actions=['event.deleted','event.restored','sitrep.deleted','sitrep.restored','sitrep.withdrawn','event.saved','sitrep.draft_saved','sitrep.finalized','sitrep.image_added'];$where=[];$args=[];
+ $event=(int)($in['event_id']??0);if($event<0)throw new InvalidArgumentException('Invalid event filter.');if($event){$where[]='event_id=CAST(? AS INTEGER)';$args[]=$event;}
+ $action=optionalText($in['action']??'',80);if($action!==''){if(!in_array($action,$actions,true))throw new InvalidArgumentException('Unknown audit action.');$where[]='action=?';$args[]=$action;}
+ foreach(['start'=>'>=','end'=>'<='] as $key=>$operator){if(!empty($in[$key])){$times[$key]=isoTime($in[$key]);$where[]='created'.$operator.'?';$args[]=$times[$key];}}if(isset($times['start'],$times['end'])&&$times['start']>$times['end'])throw new InvalidArgumentException('Audit start must precede end.');
+ $page=max(1,min(1000000,(int)($in['page']??1)));$cte="WITH log AS (SELECT a.id,a.created,a.action,a.detail,COALESCE(CAST(json_extract(a.detail,'$.event_id') AS INTEGER),CASE WHEN a.action='event.saved' THEN CAST(json_extract(a.detail,'$.id') AS INTEGER) ELSE r.event_id END) AS event_id,CASE WHEN a.action LIKE 'sitrep.%' THEN CAST(json_extract(a.detail,'$.id') AS INTEGER) END AS report_id FROM audit a LEFT JOIN reports r ON a.action LIKE 'sitrep.%' AND r.id=CAST(json_extract(a.detail,'$.id') AS INTEGER) WHERE a.action IN ('event.deleted','event.restored','sitrep.deleted','sitrep.restored','sitrep.withdrawn','event.saved','sitrep.draft_saved','sitrep.finalized','sitrep.image_added')) ";
+ $filter=$where?' WHERE '.implode(' AND ',$where):'';$count=(int)query($cte.'SELECT COUNT(*) FROM log'.$filter,$args)->fetchColumn();$pages=max(1,(int)ceil($count/50));$page=min($page,$pages);$rows=query($cte.'SELECT * FROM log'.$filter.' ORDER BY id DESC LIMIT 50 OFFSET '.(($page-1)*50),$args)->fetchAll();foreach($rows as &$row){$row['detail']=json_decode($row['detail'],true,32,JSON_THROW_ON_ERROR);$row['event_name']=$row['detail']['event_name']??($row['event_id']?(query('SELECT name FROM events WHERE id=?',[$row['event_id']])->fetchColumn()?:'Unknown event'):'Unlinked legacy record');}unset($row);
+ return ['rows'=>$rows,'count'=>$count,'page'=>$page,'pages'=>$pages,'events'=>query('SELECT id,name FROM events ORDER BY updated DESC,id DESC')->fetchAll()];
+}
+
