@@ -1,4 +1,5 @@
 'use strict';
+let notificationOffset=0;
 let opsPending=null,eventRestored=false,eventDirty=false,recordConfirmation=null,currentLifecycle=null;
 let ops={},eventId=0,currentReport=null,reportCameras=[],reportDirty=false,historyPage=1,historyResult=null,historyRefs=[],opsBusy=false;
 const deviceTime=t=>new Date((t??Date.now()/1000)*1000-new Date((t??Date.now()/1000)*1000).getTimezoneOffset()*60000).toISOString().slice(0,16);
@@ -29,7 +30,7 @@ function reportFill(){$('#report-attachments').innerHTML='';const b=currentRepor
 $('#new-report').onclick=()=>{if(!eventId){message('Save an event first.');return;}if((reportDirty||eventDirty)&&!confirm('Discard unsaved event or report edits?'))return;currentLifecycle=null;currentReport=null;reportFill();$('#report-editor').scrollIntoView({block:'start'})};
 async function reportLoad(id){const r=await api('report-get',{id});if(r.report.event_id!==eventId)return;currentLifecycle=r.lifecycle;currentReport=r.report;sessionStorage.setItem('river-report-'+eventId,String(id));reportFill();$('#report-attachments').innerHTML=r.preview.attachments.map(a=>`<figure><img src="attachment.php?id=${a.id}" alt="${esc(a.name)}"><figcaption>${esc(a.name)} · ${number(a.bytes/1024)} KB</figcaption></figure>`).join('');}
 function reportInput(){const f=$('#report-form'),input=formData(f);input.id=currentReport?.id||0;input.version=currentReport?.version||0;input.event_id=eventId;input.start=isoDevice(input.start);input.end=isoDevice(input.end);input.next_update=input.next_update?isoDevice(input.next_update):'';input.gauges=[...$('#report-gauges').selectedOptions].map(o=>Number(o.value));input.include_rain=$('#report-rain').checked;input.cameras=reportCameras.map(c=>({...c,observed:new Date(c.observed*1000).toISOString()}));return input;}
-$('#report-form').addEventListener('input',()=>{reportDirty=true});$('#report-form').onsubmit=e=>{e.preventDefault();const form=e.currentTarget;run(()=>savingForm(form,$('#report-status'),async()=>{const r=await api('report-save',reportInput());currentReport=r.report;reportDirty=false;sessionStorage.setItem('river-report-'+eventId,String(r.report.id));reportLinks();await eventDetail();await reportLoad(r.report.id);message('Draft saved.');$('#report-status').textContent='SITREP #'+r.report.number+' saved at '+new Date().toLocaleTimeString()+'. Finalize only when ready to issue.';}))};
+$('#report-form').addEventListener('input',e=>{if(e.target.id!=='report-autosave')reportDirty=true});$('#report-form').onsubmit=e=>{e.preventDefault();const form=e.currentTarget;run(()=>savingForm(form,$('#report-status'),async()=>{const r=await api('report-save',reportInput());currentReport=r.report;reportDirty=false;sessionStorage.setItem('river-report-'+eventId,String(r.report.id));reportLinks();await eventDetail();await reportLoad(r.report.id);message('Draft saved.');$('#report-status').textContent='SITREP #'+r.report.number+' saved at '+new Date().toLocaleTimeString()+'. Finalize only when ready to issue.';}))};
 $('#finalize-report').onclick=()=>run(async()=>{
  if(reportDirty||eventDirty){$('#report-status').textContent='Not finalized: save the event and draft edits first, then review & finalize.';return;}
  if(!currentReport?.id)return;
@@ -43,11 +44,66 @@ $('#observation-camera').onchange=()=>{const t=allCameraTiles().find(t=>t.camera
 function allCameraTiles(){const m=new Map();for(const d of data.dashboards)for(const t of d.tiles)if(t.type==='camera')m.set(t.camera_id,t);return [...m.values()];}
 $('#observation-form').onsubmit=e=>{e.preventDefault();run(async()=>{const c=formData(e.target);const url=new URL(c.url);if(!/^https?:$/.test(url.protocol)||url.username||url.password)throw Error('Use a camera HTTP/HTTPS URL without embedded credentials.');c.observed=new Date(c.observed).getTime()/1000;reportCameras.push(c);reportDirty=true;renderObservations();message('Observation added locally. Save draft to retain it.')})};
 $('#attachment-form').onsubmit=e=>{e.preventDefault();run(async()=>{if(reportDirty)throw Error('Save draft edits before uploading an image.');const file=$('#attachment-file').files[0];if(!file||file.size>1000000)throw Error('Choose an image no larger than 1 MB.');const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)});await api('attachment-add',{report_id:currentReport.id,name:file.name,base64});await reportLoad(currentReport.id);message('Image retained privately in this draft.')})};
-function displayNotifications(){$('#notification-list').innerHTML=ops.notifications?.length?ops.notifications.map(n=>{let p;try{p=JSON.parse(n.payload)}catch{p={}}return `<div class="observation"><strong>${esc(n.kind==='gauge.status'?p.name:'SITREP #'+p.number+' · '+p.event)}</strong><p>${esc(new Date(n.created*1000).toLocaleString())} · ${esc(n.kind==='gauge.status'?(p.previous??'initial')+' → '+p.state:'Report finalized')}</p>${n.acknowledged?'<span>Acknowledged</span>':`<button data-ack="${n.id}">Acknowledge</button>`}</div>`}).join(''):'<p>No local alert changes yet.</p>';$$('[data-ack]').forEach(b=>b.onclick=()=>run(async()=>{await api('notification-ack',{id:Number(b.dataset.ack)});await operationsRefresh()}));}
-function displayWorker(){const w=ops.worker,finished=Number(w?.finished||0),age=finished?Date.now()/1000-finished:null;$('#worker-health').innerHTML=`<p>Last started: ${w?.started?esc(new Date(Number(w.started)*1000).toLocaleString()):'Never'}</p><p>Last finished: ${finished?esc(new Date(finished*1000).toLocaleString()):'Never'}</p><p>${age===null?'No scheduled run recorded.':age>900?'Scheduler has not completed a run within 15 minutes.':'Recent scheduled run recorded.'}</p>${w?.error?`<p class="provider-error">${esc(w.error)}</p>`:''}`;$('#worker-health').insertAdjacentHTML('beforeend',`<p>Database schema ${esc(ops.runtime?.schema)} ready • PHP ${esc(ops.runtime?.php)} • SQLite ${esc(ops.runtime?.sqlite)} • USGS network support: ${ops.runtime?.curl?'available':'cURL missing'}</p><p>Server delivery permission/destination: ${ops.delivery_configured?'configured':'not enabled or not configured'}</p>`);if(document.activeElement!==$('#webhook-enabled'))$('#webhook-enabled').checked=ops.webhook_enabled;$('#outbox-list').innerHTML='<h3>Delivery queue</h3>'+ (ops.outbox?.length?ops.outbox.map(o=>`<p>${esc(o.kind)} · ${esc(o.status)} · attempts ${o.attempts}${o.error?'<br>'+esc(o.error):''}${o.status==='failed'?` <button data-retry="${o.id}">Retry</button>`:''}</p>`).join(''):'<p>No webhook messages queued.</p>');$$('[data-retry]').forEach(b=>b.onclick=()=>run(async()=>{await api('outbox-retry',{id:Number(b.dataset.retry)});await operationsRefresh()}));}
-$('#webhook-form').onsubmit=e=>{e.preventDefault();run(async()=>{const enabled=$('#webhook-enabled').checked;if(enabled&&!confirm('Enable delivery of queued and future alerts and finalized-report notices to the server-configured webhook destination? The scheduler sends only when server configuration also permits delivery.'))return;await api('webhook-settings',{enabled});await operationsRefresh();message(enabled?'Webhook preference enabled for queued and future notices; server configuration and scheduler are also required.':'Webhook delivery disabled.')})};
+function alertDescription(n){
+ let p={};try{p=JSON.parse(n.payload)||{};}catch{}
+ const when=t=>new Date(t*1000).toLocaleString();
+ if(n.kind==='gauge.status'){
+  const unit=p.unit?' '+p.unit:'',t=p.thresholds||{},reading=p.reading;
+  const lines=[(p.previous??'initial')+' → '+(p.state||'unknown')];
+  if(Number.isFinite(reading?.value))lines.push('Reading: '+reading.value+unit+(reading.observed?' at '+when(reading.observed):''));
+  if(p.state==='warning'&&Number.isFinite(t.warning))lines.push('Warning threshold: '+t.warning+unit);
+  if(p.state==='critical'&&Number.isFinite(t.critical))lines.push('Critical threshold: '+t.critical+unit);
+  if(p.state==='stale'&&Number.isFinite(t.stale_minutes))lines.push('Stale after '+t.stale_minutes+' minutes');
+  return [p.name||'Gauge status',lines];
+ }
+ if(n.kind==='rain.threshold'){
+  const lines=[];
+  if(Number.isFinite(p.total?.inches))lines.push(p.total.inches+' in'+(p.total.trace?' plus trace':'')+(p.hours?' over '+p.hours+' h':''));
+  if(Number.isFinite(p.threshold))lines.push('Threshold: '+p.threshold+' in');
+  if(p.observed)lines.push('Window ended '+when(p.observed));
+  return ['Rainfall threshold'+(p.station?' · '+p.station:''),lines];
+ }
+ if(n.kind==='gauge.reference')return ['Reference change'+(p.name?' · '+p.name:''),['Historical references retained']];
+ if(n.kind==='sitrep.finalized')return ['SITREP'+(p.number?' #'+p.number:'')+(p.event?' · '+p.event:''),['Report finalized']];
+ return ['Alert',[]];
+}
+function alertCard(n,canAcknowledge){
+ const [title,lines]=alertDescription(n);
+ const details=[(canAcknowledge?'':'Created: ')+new Date(n.created*1000).toLocaleString(),...lines].map(esc).join(' · ');
+ const actor=n.actor_name&&n.actor_name!==n.actor_username?n.actor_name+' ('+n.actor_username+')':n.actor_username;
+ const acknowledgement=n.acknowledged_at?'Acknowledged by '+actor+' at '+new Date(n.acknowledged_at*1000).toLocaleString()+'.':'Acknowledgement time and account were not recorded.';
+ return `<div class="observation"><strong>${esc(title)}</strong><p>${details}</p>${canAcknowledge?`<button data-ack="${Number(n.id)}">Acknowledge</button>`:`<p>${esc(acknowledgement)}</p>`}</div>`;
+}
+let alertHistoryNext=null,alertHistoryBusy=false,alertHistoryPages=[],alertHistoryKind=null;
+async function loadAlertHistory(pages=[0]){
+ if(alertHistoryBusy||session.user?.role!=='admin')return;
+ const status=$('#alert-history-status'),latest=$('#alert-history-latest'),older=$('#alert-history-older'),newer=$('#alert-history-newer'),filter=$('#alert-history-kind');
+ const kind=filter.value;
+ if(kind!==alertHistoryKind){
+  alertHistoryNext=null;alertHistoryPages=[];$('#acknowledged-alerts').innerHTML='';
+ }
+ alertHistoryBusy=true;latest.disabled=older.disabled=newer.disabled=filter.disabled=true;status.textContent='Loading acknowledged alerts…';
+ try{
+  const result=await api('notification-history',{before:pages.at(-1),kind});
+  $('#acknowledged-alerts').innerHTML=result.alerts.map(n=>alertCard(n,false)).join('')||'<p>No acknowledged alerts match this selection.</p>';
+  alertHistoryPages=pages;alertHistoryKind=kind;alertHistoryNext=result.next_before;
+  status.textContent=result.alerts.length?'Page '+pages.length+(alertHistoryNext?' · more alerts available':' · last page'):'';
+ }catch(e){status.textContent=e.message;}
+ finally{alertHistoryBusy=false;latest.disabled=filter.disabled=false;older.disabled=alertHistoryNext===null;newer.disabled=alertHistoryPages.length<2;}
+}
+$('#alert-history').addEventListener('toggle',()=>{if($('#alert-history').open)run(()=>loadAlertHistory());});
+$('#alert-history-latest').onclick=()=>run(()=>loadAlertHistory());
+$('#alert-history-newer').onclick=()=>{if(alertHistoryPages.length>1)return run(()=>loadAlertHistory(alertHistoryPages.slice(0,-1)));};
+$('#alert-history-older').onclick=()=>{if(alertHistoryNext!==null)return run(()=>loadAlertHistory([...alertHistoryPages,alertHistoryNext]));};
+$('#alert-history-kind').onchange=()=>run(()=>loadAlertHistory());
+function displayNotifications(){
+ const pending=(ops.notifications||[]).filter(n=>!n.acknowledged);
+ $('#notification-list').innerHTML=pending.length?pending.map(n=>alertCard(n,true)).join(''):'<p>No alerts need acknowledgement.</p>';
+ notificationOffset=ops.notification_offset||0;$('#notification-paging').hidden=!ops.unread;$('#notification-page').textContent=ops.unread?`${notificationOffset+1}–${notificationOffset+(ops.notifications?.length||0)} of ${ops.unread} awaiting acknowledgement`:'';$('#notifications-previous').disabled=notificationOffset===0;$('#notifications-next').disabled=notificationOffset+10>=ops.unread;$$('[data-ack]').forEach(b=>b.onclick=()=>run(async()=>{await api('notification-ack',{id:Number(b.dataset.ack)});await operationsRefresh();if($('#alert-history').open)await loadAlertHistory();}));}
+function displayWorker(){const w=ops.worker,finished=Number(w?.finished||0),age=finished?Date.now()/1000-finished:null;$('#worker-health').innerHTML=`<p>Last started: ${w?.started?esc(new Date(Number(w.started)*1000).toLocaleString()):'Never'}</p><p>Last finished: ${finished?esc(new Date(finished*1000).toLocaleString()):'Never'}</p><p>${age===null?'No scheduled run recorded.':age>1800?'Scheduler has not completed a run within 30 minutes.':'Recent scheduled run recorded.'}</p>${w?.error?`<p class="provider-error">${esc(w.error)}</p>`:''}`;$('#worker-health').insertAdjacentHTML('beforeend',`<p>Database schema ${esc(ops.runtime?.schema)} ready • PHP ${esc(ops.runtime?.php)} • SQLite ${esc(ops.runtime?.sqlite)} • USGS network support: ${ops.runtime?.curl?'available':'cURL missing'}</p>`);}
+
 async function operationsRefresh(fresh=false){if(opsPending){await opsPending;if(!fresh)return;}opsPending=operationsRefreshWork().finally(()=>{opsPending=null});return opsPending;}
-async function operationsRefreshWork(){opsBusy=true;try{ops=await api('operations',{});$('[data-view="alerts"]').textContent=`Alerts & scheduler${ops.unread?' ('+ops.unread+')':''}`;const select=$('#event-select');renderEventOptions();if(!eventRestored){eventRestored=true;const saved=sessionStorage.getItem('river-event');eventId=saved===null?(ops.events.find(e=>!e.lifecycle_state)?.id||0):Number(saved);if(eventId&&!ops.events.some(e=>e.id===eventId))eventId=ops.events[0]?.id||0;select.value=eventId;eventFill();await eventDetail(true);}renderEventOptions();const prev=$('#history-gauge').value;$('#history-gauge').innerHTML=options(data.gauges);if(data.gauges.some(g=>String(g.id)===prev))$('#history-gauge').value=prev;if(!historyRefs.length&&data.gauges.length)await loadHistoryReferences();const currentCamera=$('#observation-camera').value;$('#observation-camera').innerHTML='<option value="">Enter a camera manually</option>'+allCameraTiles().map(t=>`<option value="${t.camera_id}">${esc(t.name)}</option>`).join('');$('#observation-camera').value=currentCamera;displayNotifications();displayWorker();$('#new-report').disabled=!eventId||!!ops.events?.find(e=>e.id===eventId)?.lifecycle_state;if(typeof applyRoleUI==='function')applyRoleUI();}finally{opsBusy=false}}
+async function operationsRefreshWork(){opsBusy=true;try{ops=await api('operations',{notification_offset:notificationOffset});$('[data-view="alerts"]').textContent=`Alerts & scheduler${ops.unread?' ('+ops.unread+')':''}`;const select=$('#event-select');renderEventOptions();if(!eventRestored){eventRestored=true;const saved=sessionStorage.getItem('river-event');eventId=saved===null?(ops.events.find(e=>!e.lifecycle_state)?.id||0):Number(saved);if(eventId&&!ops.events.some(e=>e.id===eventId))eventId=ops.events[0]?.id||0;select.value=eventId;eventFill();await eventDetail(true);}renderEventOptions();const prev=$('#history-gauge').value;$('#history-gauge').innerHTML=options(data.gauges);if(data.gauges.some(g=>String(g.id)===prev))$('#history-gauge').value=prev;if(!historyRefs.length&&data.gauges.length)await loadHistoryReferences();const currentCamera=$('#observation-camera').value;$('#observation-camera').innerHTML='<option value="">Enter a camera manually</option>'+allCameraTiles().map(t=>`<option value="${t.camera_id}">${esc(t.name)}</option>`).join('');$('#observation-camera').value=currentCamera;displayNotifications();displayWorker();$('#new-report').disabled=!eventId||!!ops.events?.find(e=>e.id===eventId)?.lifecycle_state;if(typeof applyRoleUI==='function')applyRoleUI();}finally{opsBusy=false}}
 window.addEventListener('beforeunload',e=>{if(reportDirty||eventDirty){e.preventDefault();e.returnValue=''}});
 
 function renderEventOptions(){
@@ -86,3 +142,6 @@ function lifecycleAction(entity,operation){
 }
 $('#delete-event').onclick=()=>lifecycleAction('event','delete');$('#restore-event').onclick=()=>lifecycleAction('event','restore');
 $('#delete-report').onclick=()=>lifecycleAction('report','delete');$('#restore-report').onclick=()=>lifecycleAction('report','restore');$('#withdraw-report').onclick=()=>lifecycleAction('report','withdraw');
+
+$('#notifications-previous').onclick=()=>run(async()=>{notificationOffset=Math.max(0,notificationOffset-10);await operationsRefresh();});
+$('#notifications-next').onclick=()=>run(async()=>{notificationOffset+=10;await operationsRefresh();});

@@ -1,4 +1,4 @@
-# River Watch 0.4.2 — event and SITREP workflow
+# River Watch 0.5.5
 
 Independent PHP / SQLite application. No MySQL, OPSHUB, paid dependency, bundled runtime or Windows launcher is required by this web package. Manual gauges, retained readings, dashboards and SITREPs work without USGS connectivity. USGS searches/ingestion require outbound HTTPS from the PHP server. Camera feeds require connectivity from each viewer's browser.
 
@@ -11,17 +11,17 @@ Independent PHP / SQLite application. No MySQL, OPSHUB, paid dependency, bundled
 - Gauge renaming, manual reference editing, reversible archiving/restoring, and configurable warning/critical/stale rules. Archiving pauses new readings/imports and provider polling, while history and previously issued reports remain.
 - History by date range and reference, 100-row paging, peak-preserving graph sampling for large ranges, and streamed CSV export of every matching reading.
 - Flood events with active/monitoring/closed status; successive numbered draft/final SITREPs; fixed gauge/graph snapshots; timed camera observations; private image attachments; printable/PDF-friendly output; JSON report export.
-- Local status-change/SITREP notifications, acknowledgement, a gated webhook outbox with retries, scheduler health, runtime diagnostics, and retained audit records.
+- Local status-change/SITREP notifications, acknowledgement, scheduler health, runtime diagnostics, and retained audit records.
 - A root `index.php` redirect and Apache directory protections, in addition to the preferred private-storage layout.
 
 ## New web installation
 
-Requires PHP **8.2+**, PDO SQLite with SQLite **3.25+** (window functions), sessions and JSON. Enable cURL for USGS/webhook HTTPS. PHP must be able to write the private `data/` folder. No Composer or browser build is needed.
+Requires PHP **8.2+**, PDO SQLite with SQLite **3.25+** (window functions), sessions, JSON, SimpleXML, mbstring, GD and OpenSSL. Enable cURL for USGS HTTPS. PHP must be able to write the private `data/` folder. No Composer or browser build is needed.
 
 1. Extract the ZIP and upload the application directory.
 2. Prefer setting the website's document root to **public/**. Keep **app/**, **bin/**, **tests/** and **data/** outside the served document root.
 3. If installing under a served subfolder such as `/river/`, the included root `index.php` redirects to `public/`. On Apache, upload the root and directory `.htaccess` files as well; they deny web access to private folders. On other web servers, configure equivalent access restrictions or use the preferred public-only document root. A redirect alone is not storage protection.
-4. Use HTTPS and complete initial password setup privately before opening access. Individual accounts have admin or view-only roles.
+4. Use HTTPS and complete initial password setup privately before opening access. Accounts support admin, editor, reviewer and view-only roles, assigned to an agency.
 5. Open the site, create your first administrator username and password of at least 12 characters, and add your gauges. The package contains no database, credentials, real agency records or sample event data.
 
 If your host uses `public_html`, place the contents of `public/` there and `app/` and `data/` beside it. This sibling arrangement works with the existing include paths. For another arrangement, update `dirname(__DIR__)` includes consistently in `api.php`, `report.php`, and `attachment.php`.
@@ -32,7 +32,7 @@ Optionally set `RIVER_DATA_DIR` to an absolute private storage directory; use th
 
 Read **UPGRADE.md**. Back up the complete private data folder, pause the scheduled worker, and replace the source as a complete set. **Preserve the existing data folder and SQLite/WAL files.** An additive, transactional migration runs automatically: it adds gauge archiving and the events/reports/notifications tables, while retaining all current gauges, readings and dashboards. Existing reports and image files must also be backed up on subsequent upgrades.
 
-Frontend assets use versioned URLs (`?v=0.2.1`) to reduce stale-script problems after upload. Reload the browser once the complete update is deployed. Do not mix old/new PHP or JavaScript files.
+Frontend assets use versioned URLs (`?v=0.5.0`) to reduce stale-script problems after upload. Reload the browser once the complete update is deployed. Do not mix old/new PHP or JavaScript files.
 
 ## Flood event and SITREP workflow
 
@@ -42,7 +42,7 @@ Frontend assets use versioned URLs (`?v=0.2.1`) to reduce stale-script problems 
 4. **Save draft**. Upload saved camera images or field photographs to that draft if useful. JPEG/PNG/WebP, maximum 1 MB each, 20 per report. Images are private; there is no automatic server fetch of camera pictures, no video recording and no attachment email distribution.
 5. Open the preview and review the report, including uncertainty. A draft preview uses current stored data and event details; it is not issued.
 6. **Finalize SITREP** after confirmation. The report text, event details, chosen gauges, threshold settings, observations at or before period end, calculated trends/status as of period end, graphs, camera observations and attachment metadata are frozen. New gauge readings or event edits do not alter it. Database triggers also prevent updates/deletion of final reports.
-7. Use **Preview / Print / Save PDF** and the browser's Save as PDF option, or download the report JSON. PDF creation is browser-based; no server PDF library is needed. Report dates are shown in UTC; entry forms and dashboard dates use the viewer's device timezone.
+7. Use **Preview / Print / Save PDF** and the browser's Save as PDF option, or download the report JSON. A server-generated PDF download is also available using bundled Dompdf. Report dates are shown in UTC; entry forms and dashboard dates use the viewer's device timezone.
 
 Draft saves require the expected version, so a second operator cannot silently overwrite another saved change. Attachment uploads also advance the version. Save unsaved text before uploading or finalizing. Corrections and updates to a final report require a new SITREP number; final reports are not reopened. Events can be marked closed without deleting reports.
 
@@ -54,7 +54,7 @@ Manual gauges require a local reference/datum description. Enter whole feet with
 
 Thresholds use the gauge's native units and are ordered: display minimum < yellow warning < red critical < display maximum. High values are red. They are local rules, not official flood categories or evacuation guidance. Stale/no-data tiles remain explicit; stale data do not present a current trend. Out-of-display-range values are shown accurately with the indicator needle clamped.
 
-Trends compare only one gauge/unit/reference. The comparison is nearest one hour before the latest reading, with a valid gap of 15 minutes–6 hours; the actual period and amount/rate are shown. Steady is below 0.001 native units/hour. Provider quality flags are retained. USGS series IDs serve as reference identity; provider datum/sensor revisions need operator review rather than automatic reconciliation.
+Trends compare only one gauge/unit/reference. The comparison is nearest one hour before the latest reading, with a valid gap of 15 minutes–6 hours; the actual period and amount/rate are shown. Steady is below 0.001 native units/hour. Provider quality flags are retained. USGS series IDs serve as reference identity; the worker detects metadata changes and separates subsequent readings into distinct references. Historical backfills use an explicitly unverified historical reference. No numeric datum conversion is invented.
 
 Dashboard graphs show the latest 1,000 compatible readings. **History & export** browses any retained date range and unit/reference, including readings from earlier manual references. Graphs over 1,000 readings preserve bucket minima/maxima, so brief peaks remain visible; tabular paging and CSV contain the actual observations. A sampled graph does not mean readings were deleted. SITREP graphs use up to 600 sampled points per gauge, with counts and sampling disclosure.
 
@@ -72,7 +72,7 @@ Official API and query guidance: https://api.waterdata.usgs.gov/docs/ogcapi/ and
 
 ## Scheduled updates and local alerts
 
-Schedule the private CLI poller every five minutes using your host's scheduler. It updates up to eight active USGS gauges in oldest-check order, applies each gauge's five-minute polling limit, evaluates local status changes and services the optional outbox. An exclusive worker lock prevents overlapping runs. Larger gauge lists rotate across runs; evaluate whether the resulting coverage interval matches your stale settings. The web dashboard can still poll while visible, but scheduler operation does not require an open page.
+Schedule the private CLI poller every ten minutes using your host's scheduler. It updates up to eight active USGS gauges in oldest-check order, applies each gauge's five-minute polling limit, evaluates local status changes. An exclusive worker lock prevents overlapping runs. Larger gauge lists rotate across runs; evaluate whether the resulting coverage interval matches your stale settings. The web dashboard can still poll while visible, but scheduler operation does not require an open page.
 
 Example command (replace the path and use your host's PHP 8.2+ CLI executable):
 
@@ -80,24 +80,15 @@ Example command (replace the path and use your host's PHP 8.2+ CLI executable):
 php /absolute/path/river-watch/bin/poll.php
 ```
 
-A standard cron schedule is `*/5 * * * *`. Send its output to a private log and monitor exit status. Set `RIVER_DATA_DIR` identically in web and CLI environments. PHP CLI can use a different version/extension configuration from hosted PHP: verify PDO SQLite and cURL in both. No host scheduled task is installed automatically by this ZIP.
+A standard cron schedule is `*/10 * * * *`. Send its output to a private log and monitor exit status. Set `RIVER_DATA_DIR` identically in web and CLI environments. PHP CLI can use a different version/extension configuration from hosted PHP: verify PDO SQLite and cURL in both. No host scheduled task is installed automatically by this ZIP.
 
 **Alerts & scheduler** shows last worker start/finish, stale-worker warning after 15 minutes, errors, database/runtime support, local status-change notices and the delivery queue. Browser refresh time is not a scheduler-health confirmation. Local notifications cover warning/critical/stale/no-data transitions and recovery, plus report finalization. Unchanged states are not repeated. Acknowledgement marks only the notice, never changes a gauge or report. Every initial non-normal state is recorded; initial normal is used as the baseline.
 
-## Optional webhook integration
+## Notifications
 
-No external delivery occurs by default. There is no SMTP/SMS provider, paid account, incident-platform credential, or OPSHUB source synchronization in this package. Local notices and JSON report export work without a delivery destination. The generic webhook can feed an existing integration under your control.
+Gauge status changes and finalized SITREPs appear in the local alert inbox. Webhook delivery has been removed in 0.5.3. Legacy queue records remain stored but are not processed or exposed by the API; old webhook environment variables/settings have no effect. Replace all matching source files together during an eventual upgrade.
 
-To enable delivery deliberately:
-
-1. Configure `RIVER_WEBHOOK_URL` in the worker environment: a public HTTPS endpoint on port 443, without embedded credentials. Private/reserved IPv4 destinations and redirects are rejected. TLS verification remains enabled, and DNS is pinned per attempt.
-2. Set `RIVER_ALLOW_WEBHOOK_SEND=1` in that worker environment. Optionally set `RIVER_WEBHOOK_TOKEN` for bearer authentication and `RIVER_WEBHOOK_SECRET` for HMAC-SHA256 signing.
-3. In the app, enable webhook delivery after reviewing its confirmation. Keep it disabled until your destination and permissions are correct.
-4. Run the scheduler and review delivery status. Only this worker sends. The report/gauge/browser pages do not make webhook calls.
-
-Payloads contain `installation_id`, notification `id`, kind, creation time and data. Gauge notices include the observed value/time/unit/reference and saved observer/quality information. Final-report notices include report ID, event name and report number; they do not attach images or send the full report text. Export the authenticated report JSON separately when needed by another system.
-
-Headers include a stable installation/notification `Idempotency-Key`, optional `Authorization: Bearer ...`, and optional `X-River-Signature: sha256=...` over the exact JSON body. Receivers must handle repeated delivery: this is at-least-once, not exactly-once. HTTP 2xx is success; other status/network failures back off exponentially, with a maximum five attempts before failed status. Operators can retry a failed entry. Disabling delivery pauses pending entries; re-enabling resumes queued and future entries. A delivery already in progress may finish. Secrets belong in private host environment configuration, not dashboard URLs or source files.
+SMTP continues to support account invitations and password recovery. Email delivery of gauge/SITREP alerts is a possible future feature and is not implemented.
 
 ## Backup and validation
 
@@ -116,7 +107,7 @@ Use Add another sensor from this station to discover available measurements, or 
 
 The signed-in visible dashboard already polls using its Refresh interval. Hidden tabs pause polling; browser throttling, sleep and closing the page prevent dependable unattended updates. Provider requests remain limited to once per five minutes per gauge, regardless of display refresh.
 
-For reliable unattended updates without cron, an always-running managed process can invoke bin/poll.php every five minutes, or a machine with access to the installation can use its OS task scheduler. Shared PHP hosting still requires a supported scheduling mechanism. An external scheduler would require a separately secured remote worker endpoint; this release does not expose one. Webhooks deliver gauge-status transitions and finalized-report notices to an optional receiving service; they do not poll USGS or replace scheduling.
+For reliable unattended updates without cron, an always-running managed process can invoke bin/poll.php every ten minutes, or a machine with access to the installation can use its OS task scheduler. Shared PHP hosting still requires a supported scheduling mechanism. An external scheduler would require a separately secured remote worker endpoint; this release does not expose one. Gauge-status changes and finalized-report notices are recorded locally; account invitation and recovery emails are handled by the scheduled worker when SMTP is configured.
 
 
 ## CoCoRaHS daily rainfall (0.3.0)
@@ -170,7 +161,7 @@ New audit entries identify the authenticated account separately from the entered
 
 Existing installations automatically migrate the previous installation password hash into username **admin**, display name Installation administrator. Sign in with admin and your existing password; all previous shared-login sessions must sign in again. The old shared-password setting is removed and is not accepted as a fallback. Gauges, dashboards, history, reports, logo files and other data remain in place. A fresh installation asks for its first admin username/password before allowing access.
 
-Admins use Account & users to create accounts, edit display names/usernames, choose admin or viewer, disable/enable accounts and set initial/reset passwords for other users. Usernames are case-insensitive ASCII letters/numbers/dot/underscore/hyphen, 3–64 characters. Passwords require at least 12 characters (maximum 72 bytes with the current bcrypt default); whitespace is preserved. Disabling retains account/audit history. The last enabled admin cannot be disabled or demoted. Admins can also manage all application data and configuration.
+Admins use the header Account & users control to create accounts, edit display names/usernames, choose admin, editor, reviewer or viewer, disable/enable accounts and set initial/reset passwords for other users. Usernames are case-insensitive ASCII letters/numbers/dot/underscore/hyphen, 3–64 characters. Passwords require at least 12 characters (maximum 72 bytes with the current bcrypt default); whitespace is preserved. Disabling retains account/audit history. The last enabled admin cannot be disabled or demoted. Admins can also manage all application data and configuration.
 
 View-only accounts can only view the primary/default dashboard. Primary means the oldest remaining saved dashboard (lowest ID), normally the original Main dashboard; renaming does not change its identity. They cannot choose another dashboard, open alerts/audits/history/reports, export data, manage accounts, change passwords or change any installation data. Admins manage/reset viewer credentials. Navigation and dashboard/refresh controls are hidden. Fullscreen and sign-out remain available. The page reloads its saved dashboard data automatically every five minutes (300 seconds), subject to browser scheduling. Visible history graphs already configured on the primary dashboard remain viewable; the separate history/export routes are blocked.
 
@@ -178,7 +169,7 @@ The viewer state response includes only that dashboard and the gauges/rainfall s
 
 All API actions are checked server-side. Unlisted actions default to admin-only. Printing, JSON/CSV export, attachment and logo routes validate the current named account. Password reset, role change, disabling and re-enabling advance an account session version; existing sessions are rejected on their next request. Admin own-password changes keep the changing session and revoke other sessions. Login rotates session identity and CSRF; ten failed attempts lock the account for five minutes. An admin save clears that account's failed-login lock. No passwords/hashes are returned in user lists or audit records. Successful named actions add an account snapshot to audit metadata; historical records are not retroactively attributed.
 
-View-only pages refresh saved primary-dashboard state every five minutes without contacting providers. For automatic USGS/CoCoRaHS ingestion with only viewers online, run the existing scheduled worker or keep an admin dashboard polling. Camera feeds continue loading directly in viewers' browsers as before. This release does not add SMTP invitations, email password recovery, MFA or agency-specific permissions; admins create/reset local accounts directly.
+View-only pages refresh saved primary-dashboard state every five minutes without contacting providers. For automatic USGS/CoCoRaHS ingestion with only viewers online, run the existing scheduled worker or keep an admin dashboard polling. Camera feeds continue loading directly in viewers' browsers as before. SMTP invitations, email password recovery, agency permissions are available; see the 0.5.0 setup below.
 
 **Upgrade/rollback:** back up SQLite and all private files and deploy matching source together. After authentication migration, do not downgrade source alone: old source would no longer find the shared-password setting. Roll back with the matching stopped-write pre-upgrade database and source, preserving/reconciling any later operational records separately. Keep at least two trusted admin accounts for administrative continuity.
 
@@ -190,7 +181,96 @@ The previous main-page footer text about independent PHP/SQLite, OPSHUB and webh
 2. Choose New event, enter its details and Save event. Then choose New SITREP, enter the preparer, reporting period and narrative, and Save draft. Save event edits separately before issuing a report.
 3. Add any images to the saved draft. Preview / Print / Save PDF shows the saved content. Choose Review & finalize, read the confirmation, and type the requested phrase. A situation summary is required. The screen reports success only after the server confirms finalization. Unsaved event/report edits must be saved first; a stale draft must be reloaded. Finalization is the administrator's approval/issue step; there is no separate approval queue or reviewer role.
 4. Delete draft removes a mistaken draft from normal lists. Delete event does the same for an event that has no issued SITREPs, retaining its child drafts. Both require a reason and typed confirmation. Show deleted events / drafts exposes recovery controls. Restore the event before restoring or changing a child draft. Records, private attachments, IDs, numbering and audit entries are retained; deletion is recoverable, not a storage purge.
-5. An event with issued SITREPs must be marked Closed instead of deleted. Withdraw issued report records a reason and marks future previews and JSON exports as withdrawn while preserving the original frozen content. Withdrawal cannot be undone; issue a new corrected SITREP. Already downloaded PDFs or delivered notices cannot be recalled. Pending finalized-report webhook notices are cancelled on withdrawal; a notice already being sent may still arrive.
+5. An event with issued SITREPs must be marked Closed instead of deleted. Withdraw issued report records a reason and marks future previews and JSON exports as withdrawn while preserving the original frozen content. Withdrawal cannot be undone; issue a new corrected SITREP. Already downloaded PDFs or delivered notices cannot be recalled. Previously delivered or downloaded notices remain external copies.
 6. Event audit includes deletion, restoration and withdrawal, with the account and reason. These controls and report history remain administrator-only. View-only accounts retain the primary dashboard only and saved-data refresh every five minutes.
 
 Upgrade app/ and public/ together and preserve the complete existing private data folder. The first request creates an additive lifecycle metadata table; it does not remove existing events or reports. Older source versions do not understand deletion/withdrawal metadata, so source-only downgrade is unsafe. Use the full pre-upgrade backup if rollback is necessary.
+
+## Dashboard control layout (0.4.3)
+
+Dashboard selection and management, layout editing, and refresh now appear in separate aligned groups. The toolbar wraps by group on smaller screens and stacks into consistent rows on phones. Viewer accounts still have no dashboard or refresh controls. Deploy matching public files; versioned assets use ?v=0.5.0. No data migration is required.
+
+## Event control layout (0.4.4)
+
+Event search and selection share an aligned toolbar with the deleted-record filter and event actions. Inputs and buttons use consistent heights; narrow layouts wrap into tidy rows. The collapsed report personalization section is more compact. Existing search, recovery and event permissions are unchanged. No database migration is required.
+
+
+## 0.5.0 setup and operating limits
+
+Read **CRON-DREAMHOST.md** for the ten-minute background schedule. In **Alerts & scheduler → Data services**, copy the deployed installation's command. The CLI worker processes every agency and the account email queue with overlapping runs locked out. Provider limits, retries and backfill queues can delay individual observations beyond ten minutes. Dashboard refresh reads stored values and does not guarantee a new provider observation.
+
+Copy `config.example.php` to `config.private.php` in the installation root and fill in only the services you enable. Set **RIVER_BASE_URL** to the HTTPS URL of the public application directory. SMTP host, port, TLS mode, credentials and sender enable queued invitations and password recovery. The worker delivers queued messages. Verify real delivery on your host. Keep this configuration outside the public document root; the supplied Apache rules also deny access to it.
+
+| Role | Access |
+| --- | --- |
+| Admin | Agency management, operational editing and report approval. An administrator assigned to agency 1 can manage and switch agencies across the installation. |
+| Editor | Agency operational views, event and draft editing, readings/imports and report attachments; no finalization or account administration. |
+| Reviewer | Agency reports/history/audit and report finalization or withdrawal; no draft editing or event deletion. |
+| Viewer | Primary default dashboard only, five-minute saved-data refresh, hidden dashboard/refresh controls; no alerts, audit or history exports. Gauge details are available for gauges on that dashboard. |
+
+Other agencies keep operational SQLite databases and private files in separate subdirectories. Identities and authentication remain in the root database. Agency admins manage only their assigned agency; protect agency 1 administrator access accordingly.
+
+Draft autosave is opt-in, every eight seconds, after the event and required draft fields are valid. Version conflicts stop autosave and preserve text for review. Saved narrative versions can be inspected in revision history; previously unsaved text cannot be recovered. Finalized reports remain fixed snapshots. PDF generation runs on the server, includes retained images, and does not fetch live camera frames.
+
+CoCoRaHS multi-day XML ingestion is opt-in. Significant-weather XML import and a configurable official export URL are included, but a working live significant-weather feed has **not been verified**. Do not assume an export succeeded when the provider returns daily XML for a different requested type. Rainfall totals use one station and bounded non-overlapping measurement intervals. Date-only multi-day start labels do not establish a measured start instant and are excluded from calculated totals. Gaps, overlaps, trace values and incomplete coverage are explicit; rainfall threshold alerts require complete, fresh coverage.
+
+USGS history jobs process bounded six-hour windows, shrinking requests when necessary and retrying errors without advancing the cursor. Large requests may require many worker runs; provider coverage determines what can be recovered. Metadata checks retain old readings and create distinct references on detected changes. This is reference tracking, not a verified conversion between vertical datums or reconstruction of past datum epochs.
+
+See **THIRD-PARTY.md**, **UPGRADE.md**, **ROADMAP.md** and **VALIDATION.md** for bundled libraries, upgrade precautions and acceptance boundaries.
+
+
+## 0.5.1 dashboard and inbox cleanup
+
+**Monitor** contains the dashboard picker and tiles. Admins use the separate **Dashboard settings** page for creation, renaming, deletion, refresh settings, tile additions and layout editing. The same tile preview moves between pages; unsaved layout edits are preserved until saved or explicitly discarded when switching dashboards.
+
+Click a gauge tile or its linked title to open that sensor's detail page: a larger graph, latest reading, trend/status, thresholds, current reference and 20 recent readings. Graphs use up to 1,000 retained current-reference readings. Flow and height remain separate sensors. Viewers can open details for gauges included in their primary dashboard; history exports and other operational pages remain unavailable.
+
+The alert inbox shows only items needing acknowledgement, ten per page. Previous/Next accesses older pending alerts. Acknowledged records remain stored but disappear from the inbox. An empty inbox says **No alerts need acknowledgement**.
+
+Authenticator enrollment, sign-in challenges and the Security button have been removed. The upgrade clears legacy enrolled/pending secrets and recovery codes, and revokes sessions belonging to previously enrolled accounts once. Password login and email recovery continue. The header no longer displays the account-name/role tag; admin identity remains on the account page.
+
+
+## 0.5.2 PDF and provider diagnostics
+
+Server-generated PDFs embed gauge SVG charts as image assets so plots and axis labels render in Dompdf. Browser report charts continue using inline SVG. Stored readings, snapshots and final report content are not rewritten.
+
+CoCoRaHS region status now distinguishes last attempt from last successful fetch, reports returned, additions/revisions and newest observation in that export. An empty export keeps saved observations. Fetch failures retain the prior successful diagnostics and display the error. Older source observations remain stale; no missing observation is fabricated as current or as zero rain. The public OH-AZ export inspected during this release returned October 22 observations on October 28, so a successful check can legitimately have no newer data to store. These diagnostics populate on the next successful check after upgrading.
+
+In the published 0.5.2 package, the webhook queue used aggregate counts and a collapsed latest-ten list. Version 0.5.3 removes that integration completely.
+
+
+## 0.5.3 navigation and tile cleanup
+
+- Dashboard tiles omit raw reference identifiers and repeated rainfall explanation/source-check text. Reference details remain on the gauge detail page; rainfall source/freshness diagnostics remain on CoCoRaHS rainfall. Status, timestamps, provider errors and paused imports stay visible.
+- Webhook setup, sender, retry actions and delivery queue UI are removed. Local alert acknowledgement and account SMTP mail remain.
+- Account & users is an admin-only header control beside Full screen and Sign out.
+- History combines browsing/export with an expandable manual import section for admins/editors. Reviewers cannot import; viewers cannot access History.
+
+These changes are included in river-watch-0.5.3-web.zip. Upload is separate; no hosted deployment has been performed.
+
+
+0.5.4: Admins can open **Alerts & scheduler → Alert settings** to jump to gauge thresholds or manage rainfall rules using a station picker. Existing alert rules and the local inbox are preserved. Email delivery for operational alerts remains future work.
+
+### Source follow-up held for the current session
+
+Admins can edit a rainfall rule in place or cancel the edit. An unchanged save preserves evaluation state; a changed rule preserves its enabled/paused setting and awaits a new evaluation. Identical rules cannot be added twice. Existing alert records are preserved. These source changes are not in the 0.5.4 ZIP and have not been deployed.
+
+Rainfall rules now explain whether they are paused, waiting for an observation, stale, or missing complete coverage. The last completed evaluation is labeled separately from current coverage. Opening Alert settings does not send or acknowledge alerts.
+
+The admin alert inbox lists pending alerts only. Expand **Acknowledged alerts** to view retained records ten at a time, newest created first. New acknowledgements show the account and acknowledgement time separately from the alert creation time. Older entries show that acknowledgement details were not recorded.
+
+Use the **Alert type** picker under **Acknowledged alerts** to narrow history to gauge status, rainfall thresholds, gauge reference changes, or finalized SITREPs. Changing filters returns to the newest matching alert.
+
+
+## Held source completion - 2026-11-30
+
+Optional operational email alerts are now implemented in source, disabled by default. Admins configure recipients under Alerts & scheduler > Alert settings > Email alerts. New gauge status changes, rainfall thresholds and reference changes are queued for the ten-minute worker; prior notices are not replayed. Agency queues retain delivery status, retry at most five times, expire pending mail after 24 hours, and cancel pending mail when disabled or recipients are removed. Delivery does not acknowledge inbox records. Actual hosted SMTP acceptance remains pending.
+
+Provider-history job IDs now identify the job rather than its audit entry. Cancellation survives an in-flight response and queued jobs take turns. Unconfigured significant-weather automation is explicitly skipped without false worker errors; extended XML import uses a region picker.
+
+Run bin/preflight.php for read-only prerequisite checks and tests/verify.ps1 for local verification. See OPERATIONS.md, RELEASE-CHECKLIST.md and ROADMAP.md. Automatic schema additions preserve existing operational records. This work is source-only: the existing 0.5.4 ZIP and hosted installation remain unchanged under the release hold.
+
+
+## 0.5.5 release
+
+The user authorized release, commit, push and hosted update. Version 0.5.5 includes all previously held source refinements, optional operational email, provider-job fixes, prerequisite checks and operations/release documentation. Hosted acceptance is recorded separately in VALIDATION.md; optional significant-weather automation and numeric datum conversion retain the documented limitations.

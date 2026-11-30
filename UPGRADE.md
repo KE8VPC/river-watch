@@ -1,4 +1,17 @@
-# Upgrade to River Watch 0.4.2
+# Upgrade to River Watch 0.5.4
+
+1. Pause scheduled polling and back up the **complete private data directory**, including SQLite/WAL files, agency subdirectories, images and branding. Back up `config.private.php` securely.
+2. Upload app, public, bin and the new **lib/** directory as one matching set. Preserve data and private configuration. Upload directory protections when using an Apache subfolder installation. Prefer a public-only document root.
+3. PHP 8.2+ needs PDO SQLite, cURL, SimpleXML, mbstring, GD and OpenSSL. Check both web PHP and CLI PHP.
+4. Open the application as an administrator. Additive schema setup preserves existing records in agency 1 and establishes shared identity tables. Existing account roles remain admin or viewer until explicitly changed.
+5. Configure optional SMTP/base URL using config.example.php. Authenticator support is removed in 0.5.1. The one-time upgrade clears legacy enrollment and recovery codes and revokes enrolled accounts' existing sessions; they can sign in with their password. No application encryption key is required.
+6. Install the ten-minute command described in CRON-DREAMHOST.md, then verify scheduler health, real provider updates and any enabled mail delivery. Reload browsers after all files are uploaded.
+
+Back up before adding agencies or changing roles. A source-only downgrade is unsafe: older versions do not understand agency isolation, editor/reviewer roles. Roll back source, private configuration and the matching complete data backup together, with workers stopped. Retain post-upgrade records before any restore.
+
+Earlier upgrade notes follow for reference.
+
+# Upgrade to River Watch 0.4.4
 
 1. Pause the host's existing River Watch scheduler and restrict operator access during the source replacement.
 2. Back up the complete private data folder, including `river.sqlite`, any SQLite `-wal`/`-shm` files, and the attachments folder if already present. A stopped-write copy or SQLite backup is required for consistency.
@@ -6,7 +19,7 @@
 4. **Do not replace or delete the existing data folder.** The ZIP's `data/` has protective dotfiles only; it contains no database. Keep your host environment variables and private credentials.
 5. Confirm the private storage path is writable by web PHP and CLI PHP. If using `RIVER_DATA_DIR`, both environments must use the same absolute path.
 6. Open the site. The first API request applies the additive migration in a transaction: archive flag, events, reports, attachments, local notifications/outbox, worker health settings and audit records. Current gauges/readings/dashboard layouts are retained. For 0.4.0, the password hash is retained in the migrated admin account; use username admin and the previous password.
-7. Reload the browser. All CSS/JS assets now have `?v=0.4.2` URLs; if a host/CDN rewrites caching, clear its cache too. Verify the Delete dashboard button and History & export / Flood events & SITREPs / Alerts & scheduler tabs.
+7. Reload the browser. All CSS/JS assets now have `?v=0.4.4` URLs; if a host/CDN rewrites caching, clear its cache too. Verify the Delete dashboard button and History & export / Flood events & SITREPs / Alerts & scheduler tabs.
 8. Run the CLI poller once with your host's PHP 8.2+ executable. Review its result and the worker-health page, then schedule every five minutes. Confirm updates continue with all dashboard pages closed.
 9. Complete the hosted acceptance checklist in ROADMAP.md before relying on it operationally. Webhooks should stay disabled unless intentionally configured and tested with an approved destination.
 
@@ -55,3 +68,33 @@ Deploy the matching source and preserve private data. No new table/schema migrat
 6. Event audit includes deletion, restoration and withdrawal, with the account and reason. These controls and report history remain administrator-only. View-only accounts retain the primary dashboard only and saved-data refresh every five minutes.
 
 Upgrade app/ and public/ together and preserve the complete existing private data folder. The first request creates an additive lifecycle metadata table; it does not remove existing events or reports. Older source versions do not understand deletion/withdrawal metadata, so source-only downgrade is unsafe. Use the full pre-upgrade backup if rollback is necessary.
+
+## 0.4.3 layout update
+
+Deploy the matching public/index.php and public/style.css, or the complete source package. Preserve the private data folder. This update groups and aligns dashboard controls with responsive wrapping; no database change is required.
+
+## 0.4.4 event layout update
+
+Deploy matching public/index.php and public/style.css, or the full package. Asset URLs use ?v=0.4.4. Preserve the private data folder. Includes the 0.4.3 dashboard toolbar improvements; no database changes are introduced by these layout updates.
+
+
+### 0.5.2 update
+
+Upload matching app/ and public/ files with the complete web package while preserving private data and config.private.php. The existing Dompdf distribution remains required. Rainfall region diagnostic columns are added automatically; readings and report snapshots are preserved. Source freshness diagnostics appear after the next successful region check, normally within the existing 30-minute feed gate. Cron remains every ten minutes. No hosted deployment or cron change is performed by building this ZIP.
+
+
+### 0.5.3 update
+
+Replace the matching PHP and JavaScript from the 0.5.3 web ZIP as a set. Preserve data/ and config.private.php. Webhook delivery and its API actions are removed; preserve private databases, including historical queue rows. Retired webhook configuration may be removed from private config but is ignored by this source. Account SMTP is separate and remains supported. No alert emails are sent by this change.
+
+
+0.5.4: Admins can open **Alerts & scheduler → Alert settings** to jump to gauge thresholds or manage rainfall rules using a station picker. Existing alert rules and the local inbox are preserved. Email delivery for operational alerts remains future work.
+
+
+## Held source completion - 2026-11-30
+
+Optional operational email alerts are now implemented in source, disabled by default. Admins configure recipients under Alerts & scheduler > Alert settings > Email alerts. New gauge status changes, rainfall thresholds and reference changes are queued for the ten-minute worker; prior notices are not replayed. Agency queues retain delivery status, retry at most five times, expire pending mail after 24 hours, and cancel pending mail when disabled or recipients are removed. Delivery does not acknowledge inbox records. Actual hosted SMTP acceptance remains pending.
+
+Provider-history job IDs now identify the job rather than its audit entry. Cancellation survives an in-flight response and queued jobs take turns. Unconfigured significant-weather automation is explicitly skipped without false worker errors; extended XML import uses a region picker.
+
+Run bin/preflight.php for read-only prerequisite checks and tests/verify.ps1 for local verification. See OPERATIONS.md, RELEASE-CHECKLIST.md and ROADMAP.md. Automatic schema additions preserve existing operational records. This work is source-only: the existing 0.5.4 ZIP and hosted installation remain unchanged under the release hold.

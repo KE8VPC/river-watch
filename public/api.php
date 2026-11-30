@@ -9,11 +9,13 @@ try {
  if((int)($_SERVER['CONTENT_LENGTH']??0)>2097152)respond(['error'=>'Request too large.'],413);
  $in=$post?json_decode(file_get_contents('php://input'),true,32,JSON_THROW_ON_ERROR):[];
  $_SESSION['csrf']??=bin2hex(random_bytes(24));
- if($action==='session'){$u=currentUser();respond(['setup'=>(int)query('SELECT COUNT(*) FROM users')->fetchColumn()===0,'authenticated'=>$u!==null,'user'=>$u?publicUser($u):null,'csrf'=>$_SESSION['csrf']]);}
+ if($action==='session'){$u=currentUser();respond(['setup'=>(int)identityQuery('SELECT COUNT(*) FROM users')->fetchColumn()===0,'authenticated'=>$u!==null,'user'=>$u?publicUser($u):null,'csrf'=>$_SESSION['csrf']]);}
  if($post&&!hash_equals($_SESSION['csrf'],(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')))respond(['error'=>'Session changed. Reload the page.'],403);
+ if(in_array($action,['recover-request','token-redeem'],true)){if(!$post)respond(['error'=>'POST required'],405);if($action==='recover-request')respond(requestRecovery($in));redeemAccountToken($in);respond(['ok'=>true]);}
  if(in_array($action,['setup','login'],true)){if(!$post)respond(['error'=>'POST required'],405);$u=$action==='setup'?setupAccount($in):loginAccount($in);session_regenerate_id(true);$_SESSION=['user_id'=>$u['id'],'auth_version'=>$u['auth_version'],'csrf'=>bin2hex(random_bytes(24))];audit($action==='setup'?'user.setup':'user.login',['user_id'=>$u['id']]);respond(['ok'=>true,'user'=>publicUser($u),'csrf'=>$_SESSION['csrf']]);}
  $u=currentUser();if(!$u)respond(['error'=>'Sign in required.'],401);authorizeAction($action,$u);
- if($action==='users-list'){if(!$post)respond(['error'=>'POST required'],405);requireAdmin();respond(['users'=>array_map('publicUser',query('SELECT * FROM users ORDER BY username')->fetchAll())]);}
+ if($post&&($advanced=advancedApi($action,$in))!==null)respond($advanced);
+ if($action==='users-list'){if(!$post)respond(['error'=>'POST required'],405);requireAdmin();respond(['users'=>array_map(fn($row)=>publicUser(accountRecord($row['id'])),identityQuery('SELECT u.id FROM users u LEFT JOIN account_roles r ON r.user_id=u.id WHERE ?=1 OR COALESCE(r.agency_id,1)=CAST(? AS INTEGER) ORDER BY username',[(int)($u['agency_id']===1),$u['agency_id']])->fetchAll())]);}
  if($action==='user-save'){if(!$post)respond(['error'=>'POST required'],405);$saved=saveAccount($in);respond(['user'=>$saved,'reauthenticate'=>currentUser()===null]);}
  if($action==='password-change'){if(!$post)respond(['error'=>'POST required'],405);changeOwnPassword($in);respond(['ok'=>true]);}
  if($action==='state')respond($u['role']==='viewer'?viewerSnapshot():snapshot());

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+// Preserve the legacy outbox table for existing databases; no sender or enqueue path uses it.
 function upgradeSchema(PDO $db):void {
  if($db->query("SELECT value FROM settings WHERE key='schema_version'")->fetchColumn()==='2')return;
  $db->exec('BEGIN IMMEDIATE');
@@ -106,34 +107,36 @@ function reportBody(array $in):array {
 }
 function saveReport(array $in):int {
  $id=(int)($in['id']??0);$event=(int)($in['event_id']??0);$b=reportBody($in);
- return transaction(function()use($id,$event,$b,$in){requireLiveEvent($event);if($id){$r=requireLiveReport($id);if($r['status']!=='draft'||$r['event_id']!==$event)throw new InvalidArgumentException('Only draft reports can be edited within their event.');if((int)($in['version']??0)!==$r['version'])throw new InvalidArgumentException('Another operator changed this draft. Reload it before saving.');query('UPDATE reports SET body=?,version=version+1,updated=? WHERE id=?',[json_encode($b),time(),$id]);}else{$n=(int)query('SELECT COALESCE(MAX(number),0)+1 FROM reports WHERE event_id=?',[$event])->fetchColumn();query('INSERT INTO reports(event_id,number,body,created,updated) VALUES(?,?,?,?,?)',[$event,$n,json_encode($b),time(),time()]);$id=(int)db()->lastInsertId();}$saved=reportRecord($id);audit('sitrep.draft_saved',['id'=>$id,'event_id'=>$event,'event_name'=>eventRecord($event)['name'],'number'=>$saved['number'],'version'=>$saved['version'],'preparer'=>$b['preparer']]);return $id;});
+ return transaction(function()use($id,$event,$b,$in){requireLiveEvent($event);if($id){$r=requireLiveReport($id);recordReportRevision($r,'baseline');if($r['status']!=='draft'||$r['event_id']!==$event)throw new InvalidArgumentException('Only draft reports can be edited within their event.');if((int)($in['version']??0)!==$r['version'])throw new InvalidArgumentException('Another operator changed this draft. Reload it before saving.');query('UPDATE reports SET body=?,version=version+1,updated=? WHERE id=?',[json_encode($b),time(),$id]);}else{$n=(int)query('SELECT COALESCE(MAX(number),0)+1 FROM reports WHERE event_id=?',[$event])->fetchColumn();query('INSERT INTO reports(event_id,number,body,created,updated) VALUES(?,?,?,?,?)',[$event,$n,json_encode($b),time(),time()]);$id=(int)db()->lastInsertId();}$saved=reportRecord($id);recordReportRevision($saved,!empty($in['autosave'])?'autosave':'save');audit('sitrep.draft_saved',['id'=>$id,'event_id'=>$event,'event_name'=>eventRecord($event)['name'],'number'=>$saved['number'],'version'=>$saved['version'],'preparer'=>$b['preparer']]);return $id;});
 }
 function reportSnapshot(array $r):array {
- $b=$r['body'];$out=['branding'=>reportBranding(),'rain'=>!empty($b['include_rain'])?rainSnapshot($b['start'],$b['end']):[],'event'=>eventRecord($r['event_id']),'captured'=>time(),'as_of'=>$b['end'],'gauges'=>[],'cameras'=>$b['cameras'],'attachments'=>query('SELECT id,name,mime,sha256,bytes,created FROM attachments WHERE report_id=? ORDER BY id',[$r['id']])->fetchAll()];
+ $b=$r['body'];$out=['branding'=>reportBranding(),'rain'=>!empty($b['include_rain'])?rainSnapshot($b['start'],$b['end']):[],'rain_totals'=>!empty($b['include_rain'])?array_map(fn($station)=>rainfallTotal($station['id'],$b['start'],$b['end']),query('SELECT id FROM rain_stations WHERE selected=1 ORDER BY id LIMIT 50')->fetchAll()):[],'extended_rain'=>!empty($b['include_rain'])?query('SELECT * FROM extended_rain WHERE end>=? AND end<=? ORDER BY end DESC LIMIT 1000',[$b['start'],$b['end']])->fetchAll():[],'event'=>eventRecord($r['event_id']),'captured'=>time(),'as_of'=>$b['end'],'gauges'=>[],'cameras'=>$b['cameras'],'attachments'=>query('SELECT id,name,mime,sha256,bytes,created FROM attachments WHERE report_id=? ORDER BY id',[$r['id']])->fetchAll()];
  foreach($b['gauges'] as $id){$g=gauge($id);$rows=query('SELECT * FROM readings WHERE gauge_id=? AND unit=? AND reference=? AND observed<=? ORDER BY observed DESC LIMIT 1000',[$id,$g['unit'],$g['reference'],$b['end']])->fetchAll();$g['state']=state($g,$rows,$b['end']);$g['plot']=sampleReadings('gauge_id=? AND unit=? AND reference=? AND observed>=? AND observed<=?',[$id,$g['unit'],$g['reference'],$b['start'],$b['end']],600);$out['gauges'][]=$g;}
  return $out;
 }
 function finalizeReport(int $id,int $version):array {
- return transaction(function()use($id,$version){$r=requireLiveReport($id);if($r['status']!=='draft')throw new InvalidArgumentException('SITREP already finalized. Create a new report for corrections.');if($r['version']!==$version)throw new InvalidArgumentException('Draft changed. Reload before finalizing.');if($r['body']['summary']==='')throw new InvalidArgumentException('A situation summary is required before finalization.');$s=reportSnapshot($r);query("UPDATE reports SET status='final',snapshot=?,finalized=?,updated=?,version=version+1 WHERE id=?",[json_encode($s),time(),time(),$id]);audit('sitrep.finalized',['id'=>$id,'event_id'=>$r['event_id'],'event_name'=>$s['event']['name'],'number'=>$r['number'],'version'=>$r['version']+1,'preparer'=>$r['body']['preparer']]);notify('sitrep.finalized',['report_id'=>$id,'event'=>$s['event']['name'],'number'=>$r['number']]);return reportRecord($id);});
+ if(PHP_SAPI!=='cli'&&!canReview())throw new RuntimeException('Reviewer or administrator access required.',403);
+ return transaction(function()use($id,$version){$r=requireLiveReport($id);if($r['status']!=='draft')throw new InvalidArgumentException('SITREP already finalized. Create a new report for corrections.');if($r['version']!==$version)throw new InvalidArgumentException('Draft changed. Reload before finalizing.');if($r['body']['summary']==='')throw new InvalidArgumentException('A situation summary is required before finalization.');recordReportRevision($r,'before-finalization');$s=reportSnapshot($r);query("UPDATE reports SET status='final',snapshot=?,finalized=?,updated=?,version=version+1 WHERE id=?",[json_encode($s),time(),time(),$id]);audit('sitrep.finalized',['id'=>$id,'event_id'=>$r['event_id'],'event_name'=>$s['event']['name'],'number'=>$r['number'],'version'=>$r['version']+1,'preparer'=>$r['body']['preparer']]);notify('sitrep.finalized',['report_id'=>$id,'event'=>$s['event']['name'],'number'=>$r['number']]);recordReportRevision(reportRecord($id),'finalized');return reportRecord($id);});
 }
 function notify(string $kind,array $payload):int {
- query('INSERT INTO notifications(created,kind,payload) VALUES(?,?,?)',[time(),$kind,json_encode($payload,JSON_THROW_ON_ERROR)]);$id=(int)db()->lastInsertId();if(setting('webhook_enabled')==='1')query('INSERT INTO outbox(notification_id,next_try) VALUES(?,?)',[$id,time()]);return $id;
+ query('INSERT INTO notifications(created,kind,payload) VALUES(?,?,?)',[time(),$kind,json_encode($payload,JSON_THROW_ON_ERROR)]);$id=(int)db()->lastInsertId();queueAlertEmail($id,$kind);return $id;
 }
 function evaluateAlerts():int {
  $count=0;foreach(query('SELECT * FROM gauges WHERE archived=0')->fetchAll() as $g){$rows=query('SELECT * FROM readings WHERE gauge_id=? AND unit=? AND reference=? ORDER BY observed DESC LIMIT 1000',[$g['id'],$g['unit'],$g['reference']])->fetchAll();$s=state($g,$rows,time());
- $count+=transaction(function()use($g,$s){$old=query('SELECT state FROM alert_state WHERE gauge_id=?',[$g['id']])->fetchColumn();if($old===$s['status'])return 0;query('INSERT INTO alert_state VALUES(?,?,?) ON CONFLICT(gauge_id) DO UPDATE SET state=excluded.state,updated=excluded.updated',[$g['id'],$s['status'],time()]);if($old===false&&$s['status']==='normal')return 0;notify('gauge.status',['gauge_id'=>$g['id'],'name'=>$g['name'],'previous'=>$old===false?null:$old,'state'=>$s['status'],'reading'=>$s['latest'],'unit'=>$g['unit'],'reference'=>$g['reference']]);return 1;});
+ $count+=transaction(function()use($g,$s){$old=query('SELECT state FROM alert_state WHERE gauge_id=?',[$g['id']])->fetchColumn();if($old===$s['status'])return 0;query('INSERT INTO alert_state VALUES(?,?,?) ON CONFLICT(gauge_id) DO UPDATE SET state=excluded.state,updated=excluded.updated',[$g['id'],$s['status'],time()]);if($old===false&&$s['status']==='normal')return 0;notify('gauge.status',['gauge_id'=>$g['id'],'name'=>$g['name'],'previous'=>$old===false?null:$old,'state'=>$s['status'],'reading'=>$s['latest'],'unit'=>$g['unit'],'reference'=>$g['reference'],'thresholds'=>['warning'=>$g['warning'],'critical'=>$g['critical'],'stale_minutes'=>$g['stale_minutes']]]);return 1;});
  }return $count;
 }
-function operationsState():array {
- return ['events'=>query('SELECT e.*,l.state AS lifecycle_state FROM events e LEFT JOIN record_lifecycle l ON l.entity="event" AND l.record_id=e.id ORDER BY e.updated DESC,e.id DESC')->fetchAll(),'notifications'=>query('SELECT * FROM notifications ORDER BY id DESC LIMIT 100')->fetchAll(),'unread'=>(int)query('SELECT COUNT(*) FROM notifications WHERE acknowledged=0')->fetchColumn(),'worker'=>['started'=>setting('worker_started'),'finished'=>setting('worker_finished'),'result'=>setting('worker_result'),'error'=>setting('worker_error')],'runtime'=>['php'=>PHP_VERSION,'sqlite'=>query('SELECT sqlite_version()')->fetchColumn(),'curl'=>extension_loaded('curl'),'schema'=>setting('schema_version')],'webhook_enabled'=>setting('webhook_enabled')==='1','delivery_configured'=>getenv('RIVER_ALLOW_WEBHOOK_SEND')==='1'&&(bool)getenv('RIVER_WEBHOOK_URL'),'outbox'=>query('SELECT o.*,n.kind FROM outbox o JOIN notifications n ON n.id=o.notification_id ORDER BY o.id DESC LIMIT 100')->fetchAll(),'audit'=>query('SELECT * FROM audit ORDER BY id DESC LIMIT 50')->fetchAll()];
+function operationsState(int $offset=0):array {
+ $unread=(int)query('SELECT COUNT(*) FROM notifications WHERE acknowledged=0')->fetchColumn();$offset=min(max(0,$offset),max(0,(int)(ceil($unread/10)-1)*10));
+ return ['events'=>query('SELECT e.*,l.state AS lifecycle_state FROM events e LEFT JOIN record_lifecycle l ON l.entity="event" AND l.record_id=e.id ORDER BY e.updated DESC,e.id DESC')->fetchAll(),'notifications'=>query('SELECT * FROM notifications WHERE acknowledged=0 ORDER BY id DESC LIMIT 10 OFFSET ?',[$offset])->fetchAll(),'notification_offset'=>$offset,'unread'=>$unread,'worker'=>['started'=>setting('worker_started'),'finished'=>setting('worker_finished'),'result'=>setting('worker_result'),'error'=>setting('worker_error')],'runtime'=>['php'=>PHP_VERSION,'sqlite'=>query('SELECT sqlite_version()')->fetchColumn(),'curl'=>extension_loaded('curl'),'schema'=>setting('schema_version')],'audit'=>query('SELECT * FROM audit ORDER BY id DESC LIMIT 50')->fetchAll()];
 }
 function addAttachment(array $in):array {
  $r=requireLiveReport((int)($in['report_id']??0));if($r['status']!=='draft')throw new InvalidArgumentException('Attachments can only be added to drafts.');$raw=base64_decode((string)($in['base64']??''),true);if($raw===false||strlen($raw)>1000000||strlen($raw)<10)throw new InvalidArgumentException('Upload a JPEG, PNG or WebP image up to 1 MB.');
  $image=@getimagesizefromstring($raw);if(!$image||!in_array($image['mime']??'', ['image/jpeg','image/png','image/webp'],true)||($image[0]*$image[1])>40000000)throw new InvalidArgumentException('Attachment must be a valid bounded JPEG, PNG or WebP image.');
- $name=textField($in['name']??'',160);$dir=(getenv('RIVER_DATA_DIR')?:dirname(__DIR__).'/data').'/attachments';if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('Cannot create private attachment directory.');$file=bin2hex(random_bytes(20));if(file_put_contents($dir.'/'.$file,$raw,LOCK_EX)===false)throw new RuntimeException('Attachment write failed.');chmod($dir.'/'.$file,0600);
+ $name=textField($in['name']??'',160);$dir=dataDirectory().'/attachments';if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('Cannot create private attachment directory.');$file=bin2hex(random_bytes(20));if(file_put_contents($dir.'/'.$file,$raw,LOCK_EX)===false)throw new RuntimeException('Attachment write failed.');chmod($dir.'/'.$file,0600);
  try{return transaction(function()use($r,$name,$image,$file,$raw){if(requireLiveReport($r['id'])['status']!=='draft')throw new InvalidArgumentException('Report was finalized during upload.');if((int)query('SELECT COUNT(*) FROM attachments WHERE report_id=?',[$r['id']])->fetchColumn()>=20)throw new InvalidArgumentException('Maximum 20 images per report.');query('INSERT INTO attachments(report_id,name,mime,file,sha256,bytes,created) VALUES(?,?,?,?,?,?,?)',[$r['id'],$name,$image['mime'],$file,hash('sha256',$raw),strlen($raw),time()]);$id=(int)db()->lastInsertId();query('UPDATE reports SET version=version+1,updated=? WHERE id=?',[time(),$r['id']]);audit('sitrep.image_added',['id'=>$r['id'],'event_id'=>$r['event_id'],'event_name'=>eventRecord($r['event_id'])['name'],'number'=>$r['number'],'attachment_id'=>$id,'name'=>$name,'sha256'=>hash('sha256',$raw)]);return ['id'=>$id];});}catch(Throwable $e){unlink($dir.'/'.$file);throw $e;}
 }
-function attachmentPath(array $a):string {return (getenv('RIVER_DATA_DIR')?:dirname(__DIR__).'/data').'/attachments/'.$a['file'];}
+function attachmentPath(array $a):string {return dataDirectory().'/attachments/'.$a['file'];}
 function operationsApi(string $action,array $in):?array {
  switch($action){
  case 'event-audit':return eventAudit($in);
@@ -145,7 +148,7 @@ function operationsApi(string $action,array $in):?array {
  case 'gauge-archive':archiveGauge((int)$in['id'],!empty($in['archived']));return ['ok'=>true];
  case 'history':return historyData($in);
  case 'station-search':return searchStations($in);
- case 'operations':evaluateAlerts();return operationsState();
+ case 'operations':evaluateAlerts();return operationsState((int)($in['notification_offset']??0));
  case 'record-lifecycle':return changeLifecycle($in);
  case 'event-save':return ['id'=>saveEvent($in)];
  case 'event-detail':$e=eventRecord((int)$in['id']);return ['event'=>$e,'reports'=>query('SELECT r.id,r.event_id,r.number,r.status,r.version,r.created,r.updated,r.finalized,l.state AS lifecycle_state,l.reason FROM reports r LEFT JOIN record_lifecycle l ON l.entity="report" AND l.record_id=r.id WHERE r.event_id=? ORDER BY r.number DESC',[$e['id']])->fetchAll()];
@@ -153,8 +156,31 @@ function operationsApi(string $action,array $in):?array {
  case 'report-get':$r=reportRecord((int)$in['id']);return ['report'=>$r,'lifecycle'=>lifecycle('report',$r['id']),'preview'=>$r['snapshot']??reportSnapshot($r)];
  case 'report-finalize':return ['report'=>finalizeReport((int)$in['id'],(int)$in['version'])];
  case 'attachment-add':return addAttachment($in);
- case 'notification-ack':query('UPDATE notifications SET acknowledged=1 WHERE id=?',[(int)$in['id']]);return ['ok'=>true];
- case 'webhook-settings':setSetting('webhook_enabled',!empty($in['enabled'])?'1':'0');audit('webhook.enabled',['enabled'=>!empty($in['enabled'])]);return ['ok'=>true];
- case 'outbox-retry':query("UPDATE outbox SET status='pending',next_try=?,locked_until=0,error=NULL WHERE id=? AND status='failed'",[time(),(int)$in['id']]);return ['ok'=>true];
+ case 'notification-history':
+  requireAdmin();
+  $before=filter_var($in['before']??0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+  if($before===false)throw new InvalidArgumentException('Invalid alert history cursor.');
+  $kind=$in['kind']??'';
+  if(!in_array($kind,['','gauge.status','rain.threshold','gauge.reference','sitrep.finalized'],true))throw new InvalidArgumentException('Invalid alert type.');
+  $sql='SELECT n.id,n.created,n.kind,n.payload,a.acknowledged_at,a.actor_name,a.actor_username FROM notifications n LEFT JOIN alert_acknowledgements a ON a.notification_id=n.id WHERE n.acknowledged=1';
+  $args=[];
+  if($before){$sql.=' AND n.id<?';$args[]=$before;}
+  if($kind!==''){$sql.=' AND n.kind=?';$args[]=$kind;}
+  $rows=query($sql.' ORDER BY n.id DESC LIMIT 11',$args)->fetchAll();
+  $more=count($rows)>10;if($more)array_pop($rows);
+  return ['alerts'=>$rows,'next_before'=>$more?(int)$rows[array_key_last($rows)]['id']:null];
+ case 'notification-ack':
+  $actor=requireAdmin();
+  $id=filter_var($in['id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+  if($id===false)throw new InvalidArgumentException('Invalid alert ID.');
+  return transaction(function()use($id,$actor){
+   $changed=query('UPDATE notifications SET acknowledged=1 WHERE id=? AND acknowledged=0',[$id])->rowCount();
+   if($changed){
+    query('INSERT INTO alert_acknowledgements(notification_id,acknowledged_at,actor_id,actor_name,actor_username) VALUES(?,?,?,?,?)',[$id,time(),$actor['id'],$actor['name'],$actor['username']]);
+   }elseif(!query('SELECT 1 FROM notifications WHERE id=?',[$id])->fetchColumn()){
+    throw new InvalidArgumentException('Alert not found.');
+   }
+   return ['ok'=>true];
+  });
  }return null;
 }

@@ -1,5 +1,9 @@
 Options -Indexes
 <IfModule mod_rewrite.c>
 RewriteEngine On
-RewriteRule ^(app|bin|data|tests)(/|$) - [F,L]
+RewriteRule ^(app|bin|data|tests|lib)(/|$) - [F,L]
 </IfModule>
+
+<Files "config.private.php">
+Require all denied
+</Files>

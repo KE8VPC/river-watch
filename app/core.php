@@ -1,10 +1,14 @@
 <?php
 declare(strict_types=1);
-function db(): PDO {
- static $db; if ($db) return $db;
- $path=getenv('RIVER_DATA_DIR') ?: dirname(__DIR__).'/data';
+$configFile=dirname(__DIR__).'/config.private.php';if(is_file($configFile)){foreach(require $configFile as $key=>$value)if(is_string($key)&&is_scalar($value))putenv($key.'='.$value);}
+require_once __DIR__.'/platform.php';
+function db(): PDO {return dbForAgency(activeAgencyId());}
+function dbForAgency(int $agency):PDO {
+ static $connections=[];if(isset($connections[$agency]))return $connections[$agency];
+ if($agency<1)throw new InvalidArgumentException('Invalid agency.');
+ $path=rootDataDirectory().($agency===1?'':'/agencies/'.$agency);
  if(!is_dir($path)&&!mkdir($path,0700,true)) throw new RuntimeException('Cannot create data directory.');
- $db=new PDO('sqlite:'.$path.'/river.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
+ $db=$connections[$agency]=new PDO('sqlite:'.$path.'/river.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
  $db->exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;');
  $db->exec('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS gauges(id INTEGER PRIMARY KEY,name TEXT NOT NULL,source TEXT NOT NULL,station TEXT,series TEXT,measurement TEXT NOT NULL,unit TEXT NOT NULL,reference TEXT NOT NULL,min REAL NOT NULL DEFAULT 0,max REAL NOT NULL DEFAULT 20,warning REAL NOT NULL DEFAULT 10,critical REAL NOT NULL DEFAULT 15,stale_minutes INTEGER NOT NULL DEFAULT 120,last_poll INTEGER,error TEXT);
@@ -12,7 +16,7 @@ function db(): PDO {
  CREATE INDEX IF NOT EXISTS readings_latest ON readings(gauge_id,observed DESC);
  CREATE TABLE IF NOT EXISTS dashboards(id INTEGER PRIMARY KEY,name TEXT NOT NULL,tiles TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY,expires INTEGER NOT NULL,value TEXT NOT NULL);');
- upgradeSchema($db);rainSchema($db);usersSchema($db);lifecycleSchema($db);return $db;
+ upgradeSchema($db);rainSchema($db);usersSchema($db);lifecycleSchema($db);platformSchema($db,$agency===1);return $db;
 }
 function query(string $sql,array $args=[]): PDOStatement {$s=db()->prepare($sql);$s->execute($args);return $s;}
 function setting(string $key,string $default=''):string {return (string)(query('SELECT value FROM settings WHERE key=?',[$key])->fetchColumn() ?: $default);}
@@ -118,3 +122,10 @@ require_once __DIR__.'/event-audit.php';
 require_once __DIR__.'/users.php';
 
 require_once __DIR__.'/report-lifecycle.php';
+
+require_once __DIR__.'/account-security.php';
+require_once __DIR__.'/alert-mail.php';
+
+require_once __DIR__.'/advanced-data.php';
+require_once __DIR__.'/pdf-export.php';
+require_once __DIR__.'/advanced-api.php';

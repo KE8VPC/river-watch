@@ -1,0 +1,28 @@
+<?php
+declare(strict_types=1);
+if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
+putenv('RIVER_DATA_DIR='.sys_get_temp_dir().'/river-alert-mail-'.bin2hex(random_bytes(6)));
+require dirname(__DIR__).'/app/core.php';
+$checks=0;function test(bool $ok,string $label):void{global $checks;if(!$ok)throw new RuntimeException('FAIL '.$label);$checks++;echo 'PASS '.$label.PHP_EOL;}
+function refused(callable $fn,string $label):void{try{$fn();}catch(Throwable){test(true,$label);return;}test(false,$label);}
+$admin=setupAccount(['username'=>'admin','password'=>'Synthetic password!']);$_SESSION=['user_id'=>$admin['id'],'auth_version'=>$admin['auth_version']];
+$id=notify('gauge.status',['name'=>'Test gauge','state'=>'critical']);test((int)query('SELECT COUNT(*) FROM alert_mail')->fetchColumn()===0,'disabled by default with no historical replay');
+putenv('RIVER_SMTP_HOST');refused(fn()=>saveAlertEmailSettings(['enabled'=>true,'recipients'=>'ops@example.test']),'enabling requires SMTP');
+putenv('RIVER_SMTP_HOST=smtp.example.test');putenv('RIVER_MAIL_FROM=river@example.test');putenv('RIVER_BASE_URL=https://example.test/public');
+refused(fn()=>saveAlertEmailSettings(['enabled'=>true,'recipients'=>'']),'enabling requires recipients');refused(fn()=>saveAlertEmailSettings(['recipients'=>'invalid']),'invalid recipient rejected');
+saveAlertEmailSettings(['enabled'=>true,'recipients'=>"OPS@example.test, ops@example.test; duty@example.test"]);test(count(alertEmailSettings()['recipients'])===2,'recipients normalized and deduplicated');
+$payload=['name'=>"Bridge\r\nInjected",'state'=>'critical','reading'=>['value'=>16,'observed'=>time()],'unit'=>'ft','thresholds'=>['critical'=>15]];
+$id=notify('gauge.status',$payload);queueAlertEmail($id,'gauge.status');test((int)query('SELECT COUNT(*) FROM alert_mail')->fetchColumn()===2,'one job per notification and recipient');
+notify('sitrep.finalized',[]);test((int)query('SELECT COUNT(*) FROM alert_mail')->fetchColumn()===2,'SITREP and unknown notices are not emailed');
+$messages=[];$result=dispatchAlertMail(function($job)use(&$messages){$messages[]=$job;});test($result['sent']===2&&count($messages)===2,'injected transport receives both recipients');test(!str_contains($messages[0]['subject'],"\n")&&str_contains($messages[0]['body'],'Threshold: 15 ft'),'subject sanitized and threshold retained');
+test(str_contains($messages[0]['body'],'Email delivery does not acknowledge'),'mail states acknowledgement remains in app');test((int)query('SELECT acknowledged FROM notifications WHERE id=?',[$id])->fetchColumn()===0,'delivery does not acknowledge alert');test(dispatchAlertMail(fn()=>throw new RuntimeException())['failed']===0,'sent jobs are not resent');
+test((int)query("SELECT attempts FROM alert_mail WHERE status='sent' LIMIT 1")->fetchColumn()===1,'successful first send records one attempt');
+$mailLock=fopen(dataDirectory().'/alert-mail.lock','c');flock($mailLock,LOCK_EX);test(!empty(dispatchAlertMail(fn()=>throw new RuntimeException())['busy']),'overlapping dispatcher cannot acquire delivery lock');flock($mailLock,LOCK_UN);fclose($mailLock);
+$rain=notify('rain.threshold',['station'=>'OH-AZ-1','hours'=>24,'threshold'=>1,'total'=>['inches'=>2]]);$result=dispatchAlertMail(fn()=>throw new RuntimeException('private smtp details'));test($result['failed']===2,'failed transport records retry');$job=query('SELECT * FROM alert_mail WHERE notification_id=? LIMIT 1',[$rain])->fetch();test($job['status']==='pending'&&$job['attempts']===1&&$job['next_try']>time()&&!str_contains($job['error'],'private smtp details'),'bounded backoff and private error handling');
+query("UPDATE alert_mail SET attempts=4,next_try=0 WHERE status='pending'");dispatchAlertMail(fn()=>throw new RuntimeException());test((int)query("SELECT COUNT(*) FROM alert_mail WHERE status='failed'")->fetchColumn()===2,'five failures stop automatic retries');
+$later=notify('gauge.reference',['name'=>'Bridge','previous'=>'A','reference'=>'B']);saveAlertEmailSettings(['enabled'=>true,'recipients'=>'ops@example.test']);test(query('SELECT status FROM alert_mail WHERE notification_id=? AND recipient=?',[$later,'duty@example.test'])->fetchColumn()==='cancelled','removed recipient cancels queued job');
+saveAlertEmailSettings(['enabled'=>false,'recipients'=>'ops@example.test']);test(query('SELECT status FROM alert_mail WHERE notification_id=? AND recipient=?',[$later,'ops@example.test'])->fetchColumn()==='cancelled','disabling cancels queued mail');
+saveAlertEmailSettings(['enabled'=>true,'recipients'=>'ops@example.test']);$expired=notify('gauge.status',$payload);query('UPDATE alert_mail SET created=? WHERE notification_id=?',[time()-86401,$expired]);test(dispatchAlertMail(fn()=>throw new RuntimeException())['cancelled']===1,'older than one day messages expire without sending');
+$agency=saveAgency(['name'=>'Second agency']);$_SESSION['agency_id']=$agency['id'];test(!alertEmailSettings()['enabled']&&alertEmailSettings()['recent']===[],'agency has isolated configuration and delivery history');notify('gauge.status',$payload);test((int)query('SELECT COUNT(*) FROM alert_mail')->fetchColumn()===0,'another agency does not inherit recipients');
+$_SESSION['agency_id']=1;$viewer=saveAccount(['username'=>'viewer','name'=>'Viewer','role'=>'viewer','enabled'=>true,'password'=>'Synthetic viewer password!']);$viewer=accountRecord($viewer['id']);$_SESSION=['user_id'=>$viewer['id'],'auth_version'=>$viewer['auth_version']];refused(fn()=>advancedApi('alert-email-settings',[]),'viewer cannot read recipients');refused(fn()=>saveAlertEmailSettings(['enabled'=>false]),'viewer cannot change delivery');
+echo "$checks alert email checks passed. No external mail sent.".PHP_EOL;

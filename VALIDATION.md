@@ -97,3 +97,89 @@ Local browser inspection signed in as a synthetic restricted viewer. Only the pr
 - In-app browser: saved draft finalized through the new inline confirmation, success displayed and editing locked; event deletion, recovery list and restoration verified. Chrome local preview was attempted but its automation transport timed out, so Chrome acceptance is incomplete.
 - Five existing viewer refresh policy checks, PHP/JavaScript syntax, archive privacy inspection and extracted-package PHP suites are release gates.
 - The 200-event cap is a confirmed source defect, not proof that it caused this installation's missing events. Hosted data persistence and the user's exact approval failure still require verification after upload. Older unsaved records cannot be reconstructed by this change.
+
+## 0.4.3 dashboard layout — October 19, 2026
+
+PHP syntax and the five existing viewer refresh policy checks passed. Local browser inspection covered the grouped desktop toolbar, phone (390 px) and tablet (768 px) wrapping with no horizontal page overflow. Dashboard selection, edit toggle and refresh remain the same controls with unchanged IDs and handlers. This release changes presentation only; the complete backend regression suites were not repeated. The hosted installation has not been updated.
+## 0.4.4 event toolbar — October 19, 2026
+
+Local browser inspection verified aligned event search/selection, consistent 42 px controls, event selection and recovery-filter interaction, and responsive phone (390 px) and tablet (768 px) layouts without horizontal page overflow. The collapsed personalization panel is compact. PHP syntax and five existing viewer refresh policy checks passed. This changes presentation only; backend regression suites were not repeated. The archive excludes Git metadata, runtime, credentials and operational data. No hosted deployment has been performed.
+
+
+## 0.5.0 local acceptance — 2026-10-26
+
+296 PHP checks (234 existing, 62 advanced), 144 HTTP checks and five viewer-refresh Node checks passed during development. Advanced cases include agency boundaries, role enforcement, MFA replay prevention, one-time account tokens, mocked mail transport, report revisions/conflicts, rainfall coverage and alert deduplication, provider references/backfill failure handling and generated PDFs. Browser draft autosave/reload and narrative revision display passed. A two-page server-generated synthetic report PDF was rendered and visually inspected.
+
+A live CoCoRaHS multi-day sample was inspected; requested significant-weather exports returned daily reports and were rejected as the wrong format. Actual significant-weather ingestion remains unverified. No real SMTP mail was sent, no DreamHost cron task was installed and no hosted deployment was accepted. Actual agency branding/photos, long provider backfills and real datum transitions need hosted/provider acceptance. Synthetic tests do not establish those outcomes.
+
+
+## 0.5.1 local acceptance — 2026-10-26
+
+Authenticator retirement tests replace enrollment tests: stored secrets are cleared, enrolled sessions are revoked once, password login works and enrollment is no longer dispatched. Inbox tests verify ten pending records per page, older-page access, offset clamping and empty state after acknowledgement. Browser checks verify clean header/login, separate dashboard settings with tile editor, sensor detail graph/readings, and pending-alert pagination. Web deployment still requires upload and hosted acceptance; no production records were modified.
+
+Final 0.5.1 checks: 296 PHP checks, five refresh-policy checks and 144 local HTTP checks passed. Viewer detail access and return to the primary dashboard were also verified in the browser; settings, alert/audit/history-export controls remain hidden.
+
+
+## 0.5.2 local acceptance — 2026-10-28
+
+304 PHP checks, 12 Node checks (five refresh-policy and seven service-display checks), and 144 HTTP checks passed. Added cases cover embedded chart conversion/namespace preservation, bounded delivery rows with full aggregate counts, preservation of queued messages, successful old exports, failed-fetch diagnostics and empty-export retention. A further authenticated local endpoint generated a three-page synthetic SITREP with five readings; all pages were rendered and visually inspected. Its plotted line and date/value labels render correctly. Chrome verified collapsed delivery counts and successful-fetch/old-source diagnostics using public XML retained locally. Syntax and whitespace checks passed.
+
+The public OH-AZ Daily XML export fetched for October 19–28 returned eight reports, with October 22 as the latest observation for both stations. This verifies that this response contains no newer observations, not that no newer reports exist elsewhere. No production records were modified, no external email/webhook was sent and 0.5.2 has not been deployed or accepted on DreamHost.
+
+
+## Unreleased held-source acceptance — 2026-11-05
+
+303 PHP checks, eight JavaScript checks, 144 existing HTTP checks and six additional held-change HTTP checks passed. Retired webhook actions return 404 for admins, no new webhook queue entries are created, existing queue rows stay inert through worker runs, and local notifications/withdrawal continue. Account SMTP tests remain in the advanced suite; no external email was sent.
+
+Chrome verified clean tile metadata, admin-only header account control, combined History/import, editor import access, reviewer History without imports, and viewer-only dashboard navigation. Frontend assets now use a development cache key; no release ZIP has been built. Source changes are not deployed. Existing data and the 0.5.2 package are retained.
+
+
+### Responsive follow-up — 2026-11-05
+
+Chrome viewport checks at 390 × 844 and 768 × 1024 verified that History, expanded CSV import, header controls and dashboard content do not create horizontal page overflow. These are browser viewport checks, not physical handset acceptance. Gauge detail still displays its reference while dashboard tiles omit it. No further runtime defect was found in this review. Documentation was reconciled with webhook removal and the four account roles. Build hold remains active; no new ZIP or deployment.
+
+
+## 0.5.3 web package — 2026-11-05
+
+The user authorized the ZIP after the source-only hold. Frontend asset keys are 0.5.3. The package is validated by extracting it and running the complete PHP and JavaScript suites, checking archive integrity and excluding private storage, runtime, Git, local fixtures and config.private.php. This release includes the previously verified 303 PHP checks, eight JavaScript checks, 150 local HTTP checks and four-role/responsive Chrome acceptance described above. ZIP creation does not deploy to DreamHost or establish hosted acceptance of 0.5.3.
+
+
+## 0.5.4 alert settings
+
+Local checks cover the alert settings station list, existing rule retrieval, agency isolation and denial of rule access to non-admins. Hosted deployment and live alert delivery were not exercised.
+
+### Held rainfall-rule editing follow-up
+
+316 local PHP checks and eight JavaScript checks passed. The added checks cover in-place edits, paused-state preservation, unchanged saves, duplicate rejection, and invalid IDs and time windows. The existing suite also checks coverage-based alert suppression and notification deduplication. No new package was built and the hosted installation was not touched.
+
+Held-source coverage diagnostics: 322 PHP checks and 13 JavaScript checks passed. The new checks cover paused, missing, stale, incomplete and ready rules, and verify that viewing settings does not create alerts. The existing 0.5.4 ZIP was verified unchanged; no hosted checks or deployment were performed.
+
+Held alert history: 328 PHP checks and 19 JavaScript checks passed, including pagination, separation from pending alerts, administrator authorization, agency isolation and escaped rendering. Existing 0.5.4 ZIP hash remains unchanged. No new ZIP or hosted deployment.
+
+Held acknowledgement details: 333 PHP checks and 21 JavaScript checks passed. Checks cover actor and timestamp recording, repeat acknowledgement preserving the first record, missing and invalid IDs, and rendering older records with no recorded acknowledgement details. The schema adds a separate table and an index; older alert rows are kept intact. No ZIP or hosted change.
+
+Held alert-history filter: 336 PHP checks and 21 JavaScript checks passed. Pagination tests cover matching acknowledged records, an empty result and invalid filter input. The 0.5.4 ZIP hash is unchanged; no package or hosted update was made.
+
+Held alert upgrade smoke test: nine local HTTP checks passed against current source using a fresh synthetic database initialized by the extracted 0.5.4 ZIP. A legacy acknowledgement and rule survived; the new acknowledgement records its actor and time, moves out of the pending inbox and appears in filtered history. CSRF and viewer access restrictions were verified. Paging and retry behavior passed in the 25-check JavaScript suite. No real records were used and no notices were sent externally.
+
+
+## Held source release-readiness pass - 2026-11-30
+
+366 PHP checks and 25 JavaScript checks pass (103 advanced, 24 alert email, 16 branding, 45 core, 19 audit, 46 operations, 34 rainfall, 56 users and 23 workflow). Required-extension/library/storage preflight and PHP/JavaScript syntax checks pass. The new repeatable entry point is tests/verify.ps1. All suite data is synthetic and isolated.
+
+203 HTTP assertions pass across core, operations, branding, rainfall, audit, accounts, event/SITREP lifecycle, restricted viewers, agencies and retired webhook routes. The legacy rainfall HTTP test now has an explicit synthetic October fixture; legacy viewer expectations were corrected to the intentionally restricted policy. A further 13 HTTP upgrade checks pass using a database initialized by extracted 0.5.4: rules and old acknowledgements survive, acknowledgement metadata records correctly, CSRF/role checks hold, and operational email starts disabled without historical queue replay. Scratch HTTP harness/evidence remains outside the web source under work/.
+
+Chrome on an isolated local server verified in-place rainfall edits, disabled email recipient settings, acknowledgement removal from the inbox, actor/time history, type filtering, and viewer-only navigation. A 390x844 viewport showed no horizontal alert-page overflow. No captured console errors or warnings. The preview tab and local servers were closed; no hosted tab or data was changed.
+
+An authenticated endpoint generated a three-page PDF with a five-reading chart. Every page was rendered through Poppler and visually inspected: text, plotted line, axes, dates and page breaks are readable without clipping. This is local synthetic acceptance, not hosted PDF acceptance.
+
+Operational email tests inject a transport and never send externally. They cover disabled defaults, SMTP/recipient validation, recipient normalization, notification/recipient deduplication, successful delivery/attempt counts, locking, private failure diagnostics, backoff/five-attempt limit, expiry, cancellation and agency/viewer isolation. New gauge/rain/reference notices can be emailed only after an administrator explicitly enables recipients. Existing webhook rows remain inert.
+
+Provider fixes cover skipping an unconfigured significant-weather feed without a false worker failure, correct queued-job IDs, cancellation during provider transport, fairness across bounded jobs and rejected missing/invalid control IDs. A working official automatic significant-weather response is still unverified; manual validated import remains available. Numeric datum conversion and historical epochs are not implemented.
+
+The existing river-watch-0.5.4-web.zip remains unchanged: SHA-256 e897680f5f9d593f14fbb9dbbafd7336187a005614e89d4c761ef992fca4a275. No replacement ZIP, deployment, commit, push or external notification was performed. RELEASE-CHECKLIST.md separates local checks from packaging/hosted acceptance. The release hold remains active.
+
+
+## 0.5.5 release authorization
+
+The user explicitly lifted the update hold by requesting completion, commit, push and live-site update. Full local verification passed again: 366 PHP and 25 JavaScript checks. Release assets use 0.5.5. Hosted deployment and acceptance results will be recorded after application; source tests alone do not establish them.

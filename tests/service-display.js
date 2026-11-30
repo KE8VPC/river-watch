@@ -1,0 +1,38 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');let checks=0;
+const ops=fs.readFileSync(path.join(__dirname,'../public/operations.js'),'utf8'),rain=fs.readFileSync(path.join(__dirname,'../public/rain.js'),'utf8');
+const ctx={esc:s=>String(s).replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c])),Date};vm.createContext(ctx);vm.runInContext(rain.slice(rain.indexOf('function rainRegionHealth'),rain.indexOf('async function rainRefresh')),ctx);
+let html=ctx.rainRegionHealth({last_success:Date.now()/1000,returned_reports:4,last_added:0,last_revised:0,export_latest:Date.now()/1000-864000});assert.match(html,/4 reports returned/);assert.match(html,/older than 48 hours/);checks++;assert.match(ctx.rainRegionHealth({last_success:1,returned_reports:0,export_latest:null}),/contained no observations/);checks++;assert.match(ctx.rainRegionHealth({}),/No successful fetch recorded/);checks++;
+const advanced=fs.readFileSync(path.join(__dirname,'../public/advanced.js'),'utf8');
+vm.runInContext(advanced.slice(advanced.indexOf('function rainRuleStatus'),advanced.indexOf('async function loadAlertSettings')),ctx);
+assert.match(ctx.rainRuleStatus({coverage:{status:'paused'}}),/^Paused/);checks++;
+assert.match(ctx.rainRuleStatus({coverage:{status:'no_observations'}}),/Waiting for a daily report/);checks++;
+assert.match(ctx.rainRuleStatus({coverage:{status:'stale',observed:1},last_checked:2,triggered:1}),/Waiting for fresh data.*Last evaluated.*threshold reached/);checks++;
+assert.match(ctx.rainRuleStatus({coverage:{status:'incomplete',total:{gap_seconds:7200,excluded:1,missing:0,overlapping:0}}}),/Waiting for complete coverage.*Gap: 2.0 h/);checks++;
+assert.match(ctx.rainRuleStatus({coverage:{status:'ready'}}),/Fresh reports cover the window.*No completed evaluation yet/);checks++;
+vm.runInContext(ops.slice(ops.indexOf('function alertDescription'),ops.indexOf('let alertHistoryNext')),ctx);
+const alert=(kind,payload)=>ctx.alertDescription({kind,payload:JSON.stringify(payload)});
+const critical=alert('gauge.status',{name:'Example gauge',state:'critical',unit:'ft',reading:{value:12},thresholds:{critical:10}});
+assert.equal(critical[0],'Example gauge');assert.ok(critical[1].includes('Reading: 12 ft'));assert.ok(critical[1].includes('Critical threshold: 10 ft'));checks++;
+assert.ok(alert('gauge.status',{state:'stale',thresholds:{stale_minutes:90}})[1].includes('Stale after 90 minutes'));checks++;
+assert.ok(alert('rain.threshold',{station:'OH-AZ-1',hours:24,threshold:1,total:{inches:1.2,trace:true}})[1].includes('1.2 in plus trace over 24 h'));checks++;
+assert.ok(alert('gauge.status',{state:'warning'})[1].every(line=>!line.includes('undefined')));checks++;
+assert.equal(ctx.alertDescription({kind:'rain.threshold',payload:'{'})[0],'Rainfall threshold');checks++;
+const retained={id:1,created:1,kind:'gauge.status',payload:JSON.stringify({name:'<Gauge & staff>',state:'warning'})};
+assert.match(ctx.alertCard(retained,false),/&lt;Gauge &amp; staff&gt;/);assert.doesNotMatch(ctx.alertCard(retained,false),/data-ack/);assert.match(ctx.alertCard(retained,true),/data-ack="1"/);checks++;
+assert.match(ctx.alertCard(retained,false),/time and account were not recorded/);checks++;
+assert.match(ctx.alertCard({...retained,acknowledged_at:2,actor_name:'<Admin>',actor_username:'admin'},false),/Acknowledged by &lt;Admin&gt; \(admin\) at/);checks++;
+async function checkAlertHistoryNavigation(){
+ const fields=new Map(),calls=[];
+ ctx.$=id=>{if(!fields.has(id))fields.set(id,{value:'',addEventListener(){}});return fields.get(id);};
+ ctx.session={user:{role:'admin'}};ctx.run=fn=>fn();
+ let reject=false;
+ ctx.api=async(action,args)=>{calls.push([action,args.before,args.kind]);if(reject)throw Error('History unavailable');return {alerts:[retained],next_before:args.before?null:20};};
+ vm.runInContext(ops.slice(ops.indexOf('let alertHistoryNext'),ops.indexOf('function displayNotifications')),ctx);
+ await ctx.$('#alert-history-latest').onclick();await ctx.$('#alert-history-older').onclick();
+ assert.deepEqual(calls.map(c=>c[1]),[0,20]);assert.equal(ctx.$('#alert-history-newer').disabled,false);assert.equal(ctx.$('#alert-history-older').disabled,true);checks++;
+ reject=true;await ctx.$('#alert-history-newer').onclick();assert.equal(ctx.$('#alert-history-status').textContent,'History unavailable');assert.equal(ctx.$('#alert-history-newer').disabled,false);assert.equal(ctx.$('#alert-history-older').disabled,true);checks++;
+ reject=false;await ctx.$('#alert-history-newer').onclick();assert.equal(calls.at(-1)[1],0);assert.equal(ctx.$('#alert-history-newer').disabled,true);checks++;
+ await ctx.$('#alert-history-older').onclick();ctx.$('#alert-history-kind').value='rain.threshold';await ctx.$('#alert-history-kind').onchange();assert.deepEqual(calls.at(-1),['notification-history',0,'rain.threshold']);assert.equal(ctx.$('#alert-history-newer').disabled,true);checks++;
+}
+checkAlertHistoryNavigation().then(()=>console.log(`${checks} service display checks passed.`)).catch(error=>{console.error(error);process.exitCode=1;});

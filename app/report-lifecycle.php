@@ -15,6 +15,7 @@ function requireLiveReport(int $id):array {
 function changeLifecycle(array $in):array {
  $entity=$in['entity']??'';$id=(int)($in['id']??0);$action=$in['operation']??'';
  if(!in_array($entity,['event','report'],true)||!in_array($action,['delete','restore','withdraw'],true))throw new InvalidArgumentException('Unknown record operation.');
+ if(PHP_SAPI!=='cli'&&currentUser()['role']!=='admin'&&($entity!=='report'||$action!=='withdraw'))throw new RuntimeException('Administrator access required for deletion or restoration.',403);
  $reason=textField($in['reason']??'',1000);
  if(($in['confirmation']??'')!==strtoupper($action).' '.$id)throw new InvalidArgumentException('Type '.strtoupper($action).' '.$id.' to confirm.');
  return transaction(function()use($entity,$id,$action,$reason,$in){
@@ -39,7 +40,6 @@ function changeLifecycle(array $in):array {
   }
   // Advance draft versions on deletion/restoration without changing immutable issued reports.
   if($entity==='report'&&$record['status']==='draft')query('UPDATE reports SET version=version+1,updated=? WHERE id=?',[time(),$id]);
-  if($action==='withdraw')query("UPDATE outbox SET status='cancelled',error='SITREP withdrawn before queued delivery' WHERE status='pending' AND notification_id IN (SELECT id FROM notifications WHERE kind='sitrep.finalized' AND CAST(json_extract(payload,'$.report_id') AS INTEGER)=?)",[$id]);
   $label=$action==='restore'?'restored':($action==='withdraw'?'withdrawn':'deleted');
   audit(($entity==='event'?'event.':'sitrep.').$label,['id'=>$id,'event_id'=>$event['id'],'event_name'=>$event['name'],'number'=>$record['number']??null,'reason'=>$reason]);
   return ['ok'=>true];
