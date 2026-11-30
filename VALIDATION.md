@@ -183,3 +183,14 @@ The existing river-watch-0.5.4-web.zip remains unchanged: SHA-256 e897680f5f9d59
 ## 0.5.5 release authorization
 
 The user explicitly lifted the update hold by requesting completion, commit, push and live-site update. Full local verification passed again: 366 PHP and 25 JavaScript checks. Release assets use 0.5.5. Hosted deployment and acceptance results will be recorded after application; source tests alone do not establish them.
+
+
+## 0.5.5 hosted deployment acceptance
+
+Version 0.5.5 was deployed to the existing standalone auglaize.co/river installation after explicit release authorization. The server staged and verified the archive hash, passed PHP 8.4.28 prerequisites and all 366 synthetic PHP checks, and checked first-party PHP syntax before application. The deployment briefly enabled maintenance, held worker locks, and backed up code/private storage with SQLite online backups. All 393 package files matched their staged copies; existing operational row counts across the database were unchanged by additive schema initialization. Configuration, readings, events/reports, images and identity data were retained. Private rollback material and a deployment receipt are stored outside the web root.
+
+Chrome loaded the production sign-in page and confirmed stylesheet/all eight script cache keys are 0.5.5 without captured console errors. The browser was not signed in, so post-deployment authenticated UI acceptance was not performed. Nine public HTTP checks passed: root/public pages load, state requires authentication (401), and app/bin/data/tests/lib/private-configuration paths are denied (403).
+
+A ten-minute River Watch CLI cron entry was installed in the correct hosting account, preserving every existing cron line. A manual invocation of that same worker completed with exit 0, zero provider/service errors and one agency processed. No account email was sent. This is a successful worker invocation plus installed schedule; it is not yet observation of multiple unattended scheduled intervals.
+
+SMTP and automatic significant-weather URL are unconfigured on the host. Operational email remains disabled pending intended recipients and server configuration. Actual email delivery, multiple scheduled intervals, signed-in workflow acceptance, real historical provider completeness and datum-transition acceptance remain separately unverified. Numeric datum conversion/historical epoch reconstruction remain outside implemented scope. Webhooks and authenticator enrollment remain retired.

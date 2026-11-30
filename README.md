@@ -274,3 +274,6 @@ Run bin/preflight.php for read-only prerequisite checks and tests/verify.ps1 for
 ## 0.5.5 release
 
 The user authorized release, commit, push and hosted update. Version 0.5.5 includes all previously held source refinements, optional operational email, provider-job fixes, prerequisite checks and operations/release documentation. Hosted acceptance is recorded separately in VALIDATION.md; optional significant-weather automation and numeric datum conversion retain the documented limitations.
+
+
+0.5.5 is now deployed to the existing standalone hosted installation. Production assets and private-path protections passed acceptance. The ten-minute cron entry is installed and a manual worker run completed without errors. SMTP remains unconfigured; email delivery and signed-in hosted workflow checks remain separate acceptance steps. See VALIDATION.md for scope.

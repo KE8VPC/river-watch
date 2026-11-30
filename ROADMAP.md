@@ -1,6 +1,6 @@
 # River Watch release roadmap
 
-Release 0.5.5. The user has lifted the previous hold and authorized packaging, commit, push and hosted update. Local checks pass; hosted acceptance must be recorded separately. The old 0.5.4 ZIP is retained as a historical artifact.
+Release 0.5.5. The user has lifted the previous hold and authorized packaging, commit, push and hosted update. Local/server checks pass and 0.5.5 is deployed. Production assets, private-path protections and one successful worker invocation are verified; detailed boundaries are recorded in VALIDATION.md. The old 0.5.4 ZIP is retained as a historical artifact.
 
 ## Implemented
 
